@@ -40,6 +40,18 @@ Each module has its own `go.mod`, `Makefile`, `AGENTS.md`, and `Dockerfile`; the
 
 The core binary reads `WATCH_NAMESPACE`. When the variable is empty, startup logs "missing required environment variable" and continues with an empty namespace. The Pod webhook is registered unless `ENABLE_WEBHOOKS` equals the string `false`.
 
+## Package Layout
+
+The core controller module is split by resource:
+
+- `may/internal/controller/provisioner/statichost/` — StaticHost reconciliation.
+- `may/internal/controller/provisioner/dynamichost/` — DynamicHost, provisioner, garbage collector, and autoscaler reconciliation.
+- `may/internal/controller/provisioner/runner/` — Runner lifecycle, hooks, and ClusterQueue management.
+- `may/internal/controller/provisioner/runnerhook/` — Runner hook status.
+- `may/internal/controller/provisioner/constants/` — constants shared by the provisioner packages.
+
+`provisioner_controllers.go` wires the subpackage reconcilers. Shared constants that cross controller packages live in a small shared package; do not import one controller package from another.
+
 ## CRDs and the Scheduling Contract
 
 | Kind | Purpose | Key spec fields | Status signals | Anchor |
@@ -78,6 +90,16 @@ The Pod annotation key is `kueue.konflux-ci.dev/requests-<flavor>`. A Runner mat
 
 On a Runner, the reason `Stopped` is read by the host controllers but never set: the generic `SetNotReady` has no caller, and the specific setters use other reasons, so `status.runners.stopped` stays `0` unless a Runner's `Ready` condition is written out of band. On a Claim, the reason `Unclaimable` is declared and read by `IsUnclaimable`, but no controller sets it today.
 
+### Immutable Fields
+
+Fields that must not change after creation carry:
+
+```go
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable"
+```
+
+Examples include `HostCoreSpec.queue`, `Runner.spec.queue`, and `Runner.spec.inUseBy`. For labels that must not change, use a `ValidatingAdmissionPolicy`; CRD field validation cannot make a label immutable.
+
 ## Reconciler Map
 
 | Controller (Named) | Watches | Writes | Anchor |
@@ -96,6 +118,16 @@ On a Runner, the reason `Stopped` is read by the host controllers but never set:
 | `dynamichostautoscaler` | DynamicHostAutoscalers. | Nothing. No-op reconciler today. | `may/internal/controller/provisioner/dynamichost/dynamichostautoscaler_controller.go` → `DynamicHostAutoscalerReconciler` |
 
 Controller registration is fixed in `may/cmd/main.go`; the provisioner's reconcilers come from a map, so their relative order is not guaranteed. Field indexers in `may/pkg/indexer` give the scheduler and finalizers direct lookups for free Runners, reserved Runners, and pending Claims.
+
+## Controller Design
+
+### Event-Driven Reconciliation
+
+Controllers already watch the resources they own. Use `Owns` and field or index watches to receive child changes; do not add a manual `RequeueAfter` for an event another watch will deliver. Requeue only for time-based retries or external state that has no event source.
+
+### Admission vs Reconciliation
+
+Enforce resource invariants at admission, not by deleting or repairing invalid resources in a reconciler. Use CRD validation rules or a `ValidatingAdmissionPolicy` for immutability, enum constraints, and cross-field rules. A reconciler that deletes invalid resources leaves a window in which another controller can bind or act on them.
 
 ## End-to-End Flow
 
@@ -116,6 +148,15 @@ A driver adds its own finalizer and removes it after its resources are gone, whi
 
 `drivers/incluster` is the reference implementation for demo and development only. It creates one Secret, Pod, and Service per host and reaches runners over SSH.
 
+### Driver Identity and Watches
+
+A driver watches only the hosts it owns. Give each driver a stable label and finalizer:
+
+- Label: `may.konflux-ci.dev/driver: <name>`
+- Finalizer: `drivers.may.konflux-ci.dev/<name>`
+
+Use the label in the manager cache and watch selector so multiple drivers can coexist. Construct reconcilers with `NewStaticHostReconciler` and `NewDynamicHostReconciler` so `cmd/main.go` stays declarative. Initialize `status.state=Pending` when the driver first accepts a host.
+
 To add a new driver, copy `drivers/incluster` as the starting point, then:
 1. Create a new module under `drivers/<name>/` with its own `go.mod`, `Makefile`, `Dockerfile`, and `AGENTS.md`.
 2. Add an entry point `cmd/main.go` under the module root. Register the manager and reconcilers.
@@ -125,6 +166,13 @@ To add a new driver, copy `drivers/incluster` as the starting point, then:
 6. Add RBAC through `+kubebuilder:rbac` markers. Run `make -C drivers/<name> manifests`.
 7. Add an envtest suite under `internal/controller/` and a Kind e2e suite under `test/e2e/`.
 8. Document the module in its `AGENTS.md`. Add it to the module table in this guide.
+
+## Cloud Driver Design
+
+- Make cloud resources discoverable and deletable by tag. For AWS, tag EC2 instances `MultiPlatformManaged=true` at creation and scope IAM terminate permissions to that tag; a driver must not have delete rights over arbitrary instances.
+- Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API.
+- Return typed errors for conditions reconcilers must branch on: instance not found, instance not running, and SSH probe failed. Branch with `errors.Is` or `errors.As`, never by matching error strings.
+- CI workflows that create cloud resources must terminate leftovers in an `always()` cleanup step.
 
 ## Testing Is Required
 
@@ -137,6 +185,24 @@ Tests are part of every code change, not a follow-up. Run them yourself; do not 
 - Follow `skills/testing-standards.md` for Ginkgo/Gomega structure, style, and organization.
 
 If a test cannot run, say so explicitly and state what remains unverified. Do not claim completion from a code read or a compile-only check. If `controller-gen` fails because a parent `go.work` excludes the module, prefix the test command with `GOWORK=off`.
+
+## CI
+
+- Pin GitHub Actions to full commit SHAs with a trailing human-readable version comment such as `# v7`. Update action pins in a dedicated change.
+- Keep expensive cloud e2e jobs scoped to relevant changes; do not create AWS instances on every push.
+- In e2e suites, install CRDs before starting a controller manager so its caches can list MAY types.
+- CI runs the module's `make test`, `make lint`, and e2e targets; local checks should use the same targets.
+- Generated CRDs, RBAC, and deepcopy files are never hand-edited; regenerate with `make manifests generate`.
+
+## Metrics
+
+- Namespace: `may`.
+- Subsystem: singular resource name (`runner`, `claim`, `pod`).
+- Name: past-tense verb or state (`created`, `matched`, `cleaning_failed`); full name `may_runner_cleaning_failed`.
+- Qualify with the owning resource when two controllers could emit the same concept: `may_host_runners_deleted` vs `may_runner_deleted`.
+- The Go variable name matches the metric name in camelCase: `may_host_runners_created` → `runnersCreated`; `may_runner_initialized` → `runnerInitialized`.
+- Increment only inside the guard that confirms the state changed, so re-reconciles do not double-count.
+- Test metrics with `testutil.ToFloat64` deltas, including a negative case where the metric must not increment.
 
 ## Load-Bearing Decisions
 

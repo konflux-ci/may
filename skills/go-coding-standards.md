@@ -22,7 +22,9 @@ Team preferences for writing Go in MAY. Apply them to every code change.
 ### 1. Fewer Lines, Better Readability
 
 Eliminate unnecessary variables and boilerplate.
-Avoid comments on unexported helpers whose name already explains intent.
+Avoid comments that restate an obvious name or implementation. Add a short
+comment when the reason for a branch, guard, or workaround is not obvious from
+the code.
 
 ```go
 // Prefer
@@ -51,6 +53,11 @@ from reusable helpers.
 // dynamichost_controller.go — DynamicHost reconciliation
 // Each file owns one controller; shared helpers stay with the package.
 ```
+
+When a file grows large, split it into `X.go` and `X_helpers.go`. `X.go` keeps
+workflow-specific functions; `X_helpers.go` keeps reusable utilities used by
+multiple callers. Apply the same split to tests: `X_test.go` and
+`X_helpers_test.go`.
 
 Keep controller tests next to the controller in `*_test.go`; shared envtest
 setup belongs in the package's `suite_test.go`.
@@ -84,6 +91,36 @@ func (r *RunnerReconciler) finalize(ctx context.Context, u maykonfluxcidevv1alph
 }
 ```
 
+## Reconciler Conventions
+
+- After an API write (`Update`, `Status().Update`), return early. The write triggers another reconcile; continuing in the same cycle risks acting on a stale object.
+- Check pointers before dereferencing them. `Spec.InUseBy`, `Spec.Hooks`, and condition slices are commonly nil.
+- Treat `NotFound` on `Get` as a no-op with `client.IgnoreNotFound` or `apierrors.IsNotFound`. Do not treat a missing object as a failure.
+
+## Error Handling
+
+- Return or wrap an error unless absence is the expected state. Use `client.IgnoreNotFound` or `apierrors.IsNotFound` for missing objects; do not swallow other errors.
+- Wrap with context using `%w`: `fmt.Errorf("terminate instance %s: %w", id, err)`. Callers must be able to use `errors.Is` and `errors.As`.
+- Use sentinel or typed errors for conditions callers must branch on. Branch with `errors.Is` or `errors.As`, never by matching error strings.
+- Aggregate independent errors with `errors.Join` so every failure is visible.
+- Keep helpers unexported unless another package needs them. A small exported surface is easier to keep compatible.
+
+## Naming and API Surface
+
+- Name helpers and options by the state they produce (`withDeletionTimestamp`, `withCleaningCondition`), not by generic actions (`setup`, `configure`).
+- Use constants for repeated strings that carry API meaning: label keys, finalizers, ports, protocol names, and cloud tags.
+- Avoid named return values unless they materially improve readability. The codebase generally uses explicit returns.
+- Prefer `slices.Contains`, `slices.Delete`, `maps.Copy`, and similar stdlib helpers over manual loops.
+- Prefer variadic options over boolean parameters when a helper has optional behavior; boolean arguments hide intent at the call site.
+
+## Repository Hygiene
+
+- Remove commented-out code. Keep old code in a branch or in git history.
+- Use `TODO(@konflux-ci): ...` for known gaps and follow-up work; keep ticket references out of ordinary comments.
+- New files use the current copyright year.
+- Do not make cosmetic changes to kubebuilder-scaffolded files; keep edits behavioral and minimal.
+- Keep a change scoped. Move unrelated cleanups to a separate change.
+
 ## Performance and Memory
 
 Reconcile loops run frequently under load — these patterns matter.
@@ -106,6 +143,11 @@ Reconcile loops run frequently under load — these patterns matter.
 | Modularity | One controller per file | 500-line god function |
 | Single responsibility | Reconciler dispatches, helper executes | Reconciler does everything inline |
 | Guard clauses | `if err != nil { return }` at top | Deeply nested if/else chains |
+| Error handling | `fmt.Errorf("...: %w", err)` | `return err` with no context |
+| Error aggregation | `errors.Join(a, b)` | Drop one of several independent errors |
+| Constants | `constants.HostLabel` | `"may.konflux-ci.dev/host"` |
+| Nil safety | Check `Spec.InUseBy` before dereferencing | Dereference before checking |
+| Stdlib | `slices.Contains(xs, x)` | Hand-written membership loop |
 | Allocations | `make([]corev1.Pod, 0, count)` | `var pods []corev1.Pod` inside a loop |
 | Context | `select { case <-ctx.Done(): }` | Blocking call with no cancellation |
 | Retries | `RequeueAfter: backoff` | `for { retry() }` |
@@ -117,13 +159,22 @@ see the Go-Specific Pitfalls table in `skills/testing-standards.md`.
 
 Before submitting code, verify:
 
-- [ ] No unnecessary comments on unexported functions with clear names
+- [ ] No comments that restate obvious names; non-obvious branches have a why-comment
 - [ ] No duplicated logic that should be a helper
 - [ ] Functions each have a single, clear responsibility
 - [ ] Guard clauses used instead of deep nesting
+- [ ] API writes return early instead of continuing the same reconcile
+- [ ] Pointers nil-checked before access; `NotFound` handled as a no-op
+- [ ] Errors returned or wrapped; no silent suppression
+- [ ] `%w` used; sentinel/typed errors checked with `errors.Is`/`errors.As`
+- [ ] Independent errors aggregated with `errors.Join`
+- [ ] Repeated API strings use constants
+- [ ] Named returns avoided unless justified
+- [ ] Manual loops replaced with `slices`/`maps` helpers
 - [ ] Slices/maps pre-allocated when capacity is known
 - [ ] Context cancellation respected in cloud/network calls
 - [ ] Retry loops are bounded (max attempts or `RequeueAfter`)
+- [ ] No commented-out code
 - [ ] Existing tests updated and new behavior covered by new tests
 - [ ] No references to specific Jira tasks in comments that are not `TODO`
 - [ ] `make -C may test` and `make -C drivers/<name> test` pass
