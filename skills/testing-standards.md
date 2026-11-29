@@ -7,8 +7,16 @@ description: >
 
 # Testing Standards
 
+## Overview
+
 Ginkgo/Gomega conventions for MAY. Apply them to every test change. Tests are
 required for every behavior change; this file covers how to write them.
+
+## When to Use
+
+- You are adding or changing a Ginkgo/Gomega test.
+- You are reviewing test structure, assertions, or coverage.
+- You need to decide whether a node should use `SpecContext`.
 
 ## Required Workflow
 
@@ -140,7 +148,6 @@ It("waits for the Claim", func(ctx SpecContext) {
 ```
 
 `context.Context` still works; Ginkgo accepts either. Use plain `context.Context` for helpers shared outside Ginkgo that do not need Ginkgo's cancellation or progress reporting.
-
 
 ## DRY Test Setup
 

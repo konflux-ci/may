@@ -8,7 +8,16 @@ description: >
 
 # MAY Developer Guide
 
+## Overview
+
 Architecture and orientation for the MAY codebase, as of 2026-11-25. Repo layout and per-module commands live in `AGENTS.md` at the root and in each module; PR and CI process live in `skills/pr-workflow.md` and `skills/ci-troubleshooting.md`. Tests are required for every code change; do not report work as complete until the relevant tests pass. See Testing Is Required and `skills/testing-standards.md`.
+
+## When to Use
+
+- You need MAY's architecture, entry points, or CRD contract.
+- You are tracing a Pod → Claim → Runner → Host flow.
+- You are adding or changing a driver.
+- You are debugging a stuck Claim, Runner, or Host.
 
 ## What MAY Does
 
@@ -90,7 +99,7 @@ Controller registration is fixed in `may/cmd/main.go`; the provisioner's reconci
 
 ## End-to-End Flow
 
-1. For static hosts, drivers create Runners; the Provisioner runs provisioning hooks and marks them `Ready`, creating the `ClusterQueue` when requested.
+1. For static hosts, drivers prepare host infrastructure and set `status.state=Ready`; the core creates Runners, and the Provisioner runs provisioning hooks and marks them `Ready`, creating the `ClusterQueue` when requested.
 2. A tenant Pod with a flavor annotation is gated by the webhook.
 3. The Claimer creates a Claim; the scheduler reserves a `Ready` Runner whose resources include the flavor.
 4. The Binder writes the workload Secret with OTP credentials, and the Gater removes the scheduling gate.

@@ -7,7 +7,15 @@ description: >
 
 # Go Coding Standards
 
+## Overview
+
 Team preferences for writing Go in MAY. Apply them to every code change.
+
+## When to Use
+
+- You are writing new Go code in MAY.
+- You are reviewing a Go change.
+- You are refactoring a controller, helper, or test.
 
 ## Code Style
 
