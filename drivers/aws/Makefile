@@ -64,6 +64,7 @@ vet: ## Run go vet against code.
 KIND_CLUSTER ?= driver-aws-test-e2e
 E2E_TAG ?= e2e_aws
 
+# Shared unit/e2e targets. Per-module differences are variables, not commands.
 include ../../hack/test.mk
 
 .PHONY: test-e2e-aws

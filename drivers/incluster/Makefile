@@ -63,6 +63,7 @@ vet: ## Run go vet against code.
 # - CERT_MANAGER_INSTALL_SKIP=true
 KIND_CLUSTER ?= incluster-test-e2e
 
+# Shared unit/e2e targets. Per-module differences are variables, not commands.
 include ../../hack/test.mk
 
 .PHONY: lint
