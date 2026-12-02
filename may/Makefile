@@ -271,3 +271,15 @@ mv $(1) $(1)-$(3) ;\
 } ;\
 ln -sf $$(realpath $(1)-$(3)) $(1)
 endef
+
+MOCKGEN ?= $(LOCALBIN)/mockgen
+MOCKGEN_VERSION ?= v0.6.0
+
+.PHONY: generate-code
+generate-code: mockgen  ## Run go generate on the project.
+	@echo go generate ./...
+	@PATH=$(LOCALBIN):${PATH} go generate ./...
+
+.PHONY: mockgen
+mockgen: $(LOCALBIN) ## Install mockgen locally.
+	$(call go-install-tool,$(MOCKGEN),go.uber.org/mock/mockgen,$(MOCKGEN_VERSION))
