@@ -58,7 +58,7 @@ vet: ## Run go vet against code.
 	go vet ./...
 
 .PHONY: test
-test: manifests generate fmt vet setup-envtest ## Run tests.
+test: manifests generate generate-code fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test ./... -coverprofile cover.out -covermode atomic
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
@@ -255,3 +255,15 @@ endef
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
+
+MOCKGEN ?= $(LOCALBIN)/mockgen
+MOCKGEN_VERSION ?= v0.6.0
+
+.PHONY: generate-code
+generate-code: mockgen  ## Run go generate on the project.
+	@echo go generate ./...
+	@PATH=$(LOCALBIN):${PATH} go generate ./...
+
+.PHONY: mockgen
+mockgen: $(LOCALBIN) ## Install mockgen locally.
+	$(call go-install-tool,$(MOCKGEN),go.uber.org/mock/mockgen,$(MOCKGEN_VERSION))
