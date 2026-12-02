@@ -17,8 +17,13 @@ COVERPKG ?= ./...
 
 COVERPKG_FLAG = $(if $(COVERPKG),-coverpkg=$(COVERPKG))
 
+.PHONY: generate-code
+generate-code: ## Run go generate on the project.
+	@echo go generate ./...
+	@PATH=$(LOCALBIN):${PATH} go generate ./...
+
 .PHONY: test
-test: manifests generate fmt vet setup-envtest ## Run unit tests.
+test: manifests generate generate-code fmt vet setup-envtest ## Run unit tests.
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
 		go test ./... -coverprofile cover.out -covermode $(COVER_MODE) $(COVERPKG_FLAG)
 

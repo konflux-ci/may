@@ -9,6 +9,7 @@ ignore:
   - "docs/**"
   - "*.md"
   - "*.toml"
+  - "**/mocks/**"
 
 coverage:
   precision: 2
