@@ -39,6 +39,10 @@ spec:
           spec:
             description: spec defines the desired state of DynamicHost
             properties:
+              cloudProviderData:
+                additionalProperties:
+                  type: string
+                type: object
               flavor:
                 maxLength: 253
                 pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
@@ -17727,6 +17731,16 @@ spec:
                 items:
                   type: string
                 type: array
+              heartbeat:
+                properties:
+                  addresses:
+                    items:
+                      type: string
+                    type: array
+                  heartbeat:
+                    format: date-time
+                    type: string
+                type: object
               pipeline:
                 type: string
               runners:
