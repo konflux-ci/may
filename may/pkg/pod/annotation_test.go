@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+// HasFlavor verifies that a flavor annotation key is detected by prefix.
 var _ = Describe("HasFlavor", func() {
 	DescribeTable("reports whether any annotation key uses the flavor prefix",
 		func(annotations map[string]string, expected bool) {
@@ -39,6 +40,7 @@ var _ = Describe("HasFlavor", func() {
 	)
 })
 
+// ExtractFlavor verifies that the flavor suffix and found flag are extracted from the key.
 var _ = Describe("ExtractFlavor", func() {
 	DescribeTable("extracts the flavor suffix from the annotation key",
 		func(annotations map[string]string, expectedFlavor string, expectedFound bool) {
