@@ -21,9 +21,8 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// HasFlavor verifies that a flavor annotation key is detected by prefix.
 var _ = Describe("HasFlavor", func() {
-	DescribeTable("reports whether any annotation key uses the flavor prefix",
+	DescribeTable("reports whether any annotation key uses the flavor prefix, even with an empty suffix",
 		func(annotations map[string]string, expected bool) {
 			Expect(HasFlavor(annotations)).Should(Equal(expected))
 		},
@@ -40,9 +39,8 @@ var _ = Describe("HasFlavor", func() {
 	)
 })
 
-// ExtractFlavor verifies that the flavor suffix and found flag are extracted from the key.
 var _ = Describe("ExtractFlavor", func() {
-	DescribeTable("extracts the flavor suffix from the annotation key",
+	DescribeTable("extracts the flavor suffix and reports whether it was found",
 		func(annotations map[string]string, expectedFlavor string, expectedFound bool) {
 			flavor, found := ExtractFlavor(annotations)
 			Expect(flavor).Should(Equal(expectedFlavor))
@@ -52,8 +50,13 @@ var _ = Describe("ExtractFlavor", func() {
 			map[string]string{KueueFlavorLabelPrefix + "linux-amd64": "true"}, "linux-amd64", true),
 		Entry("flavor contains dots",
 			map[string]string{KueueFlavorLabelPrefix + "aws.linux.arm64": "true"}, "aws.linux.arm64", true),
-		Entry("flavor suffix is empty",
-			map[string]string{KueueFlavorLabelPrefix: "true"}, "", true),
+		Entry("flavor suffix is empty and ignored",
+			map[string]string{KueueFlavorLabelPrefix: "true"}, "", false),
+		Entry("empty suffix is skipped when a valid flavor is present",
+			map[string]string{
+				KueueFlavorLabelPrefix:                 "true",
+				KueueFlavorLabelPrefix + "linux-amd64": "true",
+			}, "linux-amd64", true),
 		Entry("annotations are nil", nil, "", false),
 		Entry("annotations are empty", map[string]string{}, "", false),
 		Entry("annotations are unrelated",
