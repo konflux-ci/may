@@ -18,6 +18,7 @@ package v1alpha1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // HostCoreSpec is the common spec shared by StaticHost and DynamicHost.
@@ -35,6 +36,9 @@ type HostCoreSpec struct {
 	// +kubebuilder:default:=Pending
 	// +kubebuilder:validation:Enum:=Pending;Ready;Drain;Halted
 	Status HostRequestedStatus `json:"status"`
+
+	// +optional
+	CloudProviderData map[string]string `json:"cloudProviderData"`
 
 	RootKey corev1.LocalObjectReference `json:"rootKey"`
 }
@@ -68,6 +72,7 @@ type HostActualState string
 const (
 	HostActualStatePending  HostActualState = "Pending"
 	HostActualStateReady    HostActualState = "Ready"
+	HostActualStateNotReady HostActualState = "NotReady"
 	HostActualStateDraining HostActualState = "Draining"
 	HostActualStateDrained  HostActualState = "Drained"
 	// HostActualStateHalting  HostActualState = "Halting"
@@ -78,6 +83,16 @@ type HostCommonStatus struct {
 	State *HostActualState `json:"state,omitempty"`
 
 	Runners HostStatusRunners `json:"runners,omitempty"`
+
+	ExternalAddresses []string `json:"externalAddresses,omitempty"`
+
+	Heartbeat HostCommonStatusHeartbeat `json:"heartbeat,omitempty"`
+}
+
+type HostCommonStatusHeartbeat struct {
+	Heartbeat metav1.Time `json:"heartbeat,omitempty"`
+
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 type HostStatusRunners struct {
