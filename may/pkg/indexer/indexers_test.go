@@ -32,98 +32,7 @@ import (
 	"github.com/konflux-ci/may/pkg/runner"
 )
 
-type indexRegistration struct {
-	object  client.Object
-	field   string
-	extract client.IndexerFunc
-}
-
-type recordingFieldIndexer struct {
-	registrations []indexRegistration
-	failAt        int
-	err           error
-}
-
-func (f *recordingFieldIndexer) IndexField(
-	_ context.Context,
-	object client.Object,
-	field string,
-	extract client.IndexerFunc,
-) error {
-	f.registrations = append(f.registrations, indexRegistration{
-		object:  object,
-		field:   field,
-		extract: extract,
-	})
-	if f.failAt == len(f.registrations) {
-		return f.err
-	}
-	return nil
-}
-
-func (f *recordingFieldIndexer) fields() []string {
-	fields := make([]string, 0, len(f.registrations))
-	for _, registration := range f.registrations {
-		fields = append(fields, registration.field)
-	}
-	return fields
-}
-
-func (f *recordingFieldIndexer) objectFor(field string) client.Object {
-	for _, registration := range f.registrations {
-		if registration.field == field {
-			return registration.object
-		}
-	}
-	Fail("no field indexer registered for " + field)
-	return nil
-}
-
-func (f *recordingFieldIndexer) extractor(field string) client.IndexerFunc {
-	for _, registration := range f.registrations {
-		if registration.field == field {
-			return registration.extract
-		}
-	}
-	Fail("no field indexer registered for " + field)
-	return nil
-}
-
-func runnerWithReadyCondition(status metav1.ConditionStatus, reason string) *maykonfluxcidevv1alpha1.Runner {
-	return &maykonfluxcidevv1alpha1.Runner{
-		Status: maykonfluxcidevv1alpha1.RunnerStatus{
-			Conditions: []metav1.Condition{{
-				Type:   runner.ConditionTypeReady,
-				Status: status,
-				Reason: reason,
-			}},
-		},
-	}
-}
-
-func runnerReservedBy(name, namespace string) *maykonfluxcidevv1alpha1.Runner {
-	return &maykonfluxcidevv1alpha1.Runner{
-		Spec: maykonfluxcidevv1alpha1.RunnerSpec{
-			InUseBy: &maykonfluxcidevv1alpha1.ClaimReference{
-				Name:      name,
-				Namespace: namespace,
-			},
-		},
-	}
-}
-
-func claimWithReason(reason string) *maykonfluxcidevv1alpha1.Claim {
-	return &maykonfluxcidevv1alpha1.Claim{
-		Status: maykonfluxcidevv1alpha1.ClaimStatus{
-			Conditions: []metav1.Condition{{
-				Type:   claim.ConditionTypeClaimed,
-				Status: metav1.ConditionFalse,
-				Reason: reason,
-			}},
-		},
-	}
-}
-
+// SetupFieldIndexers verifies registration and extractor behavior for all field indexers.
 var _ = Describe("SetupFieldIndexers", func() {
 	var fieldIndexer *recordingFieldIndexer
 
@@ -147,7 +56,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 			))
 		})
 
-		DescribeTable("should register the indexer for the expected object type",
+		DescribeTable("registers the indexer for the expected object type",
 			func(field string, expected client.Object) {
 				Expect(fieldIndexer.objectFor(field)).Should(BeAssignableToTypeOf(expected))
 			},
@@ -159,7 +68,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, &maykonfluxcidevv1alpha1.Runner{}),
 		)
 
-		DescribeTable("should panic when the object is not the indexed type",
+		DescribeTable("panics when the object is not the indexed type",
 			func(field string) {
 				Expect(func() {
 					fieldIndexer.extractor(field)(&corev1.Pod{})
@@ -176,7 +85,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Runner status reason indexer", func() {
 			DescribeTable("maps the Ready condition reason",
 				func(r *maykonfluxcidevv1alpha1.Runner, expected []string) {
-					Expect(fieldIndexer.extractor(runner.FieldStatusReady)(r)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, runner.FieldStatusReady, r, expected)
 				},
 				Entry("Ready", runnerWithReadyCondition(metav1.ConditionTrue, runner.ConditionReasonReady),
 					[]string{runner.ConditionReasonReady}),
@@ -193,7 +102,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Runner ready boolean indexer", func() {
 			DescribeTable("maps the Ready condition status",
 				func(r *maykonfluxcidevv1alpha1.Runner, expected []string) {
-					Expect(fieldIndexer.extractor(runner.FieldIsStatusReady)(r)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, runner.FieldIsStatusReady, r, expected)
 				},
 				Entry("Ready is true", runnerWithReadyCondition(metav1.ConditionTrue, runner.ConditionReasonReady),
 					[]string{"true"}),
@@ -208,7 +117,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Runner reservation indexer", func() {
 			DescribeTable("maps the reservation state",
 				func(r *maykonfluxcidevv1alpha1.Runner, expected []string) {
-					Expect(fieldIndexer.extractor(runner.FieldSpecInUseBy)(r)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, runner.FieldSpecInUseBy, r, expected)
 				},
 				Entry("claim name and namespace are set", runnerReservedBy("claim-a", "tenant-a"),
 					[]string{runner.FieldSpecInUseByValueReserved}),
@@ -224,7 +133,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Claim condition indexer", func() {
 			DescribeTable("maps the Claimed condition reason",
 				func(c *maykonfluxcidevv1alpha1.Claim, expected []string) {
-					Expect(fieldIndexer.extractor(claim.FieldStatusConditionClaimed)(c)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, claim.FieldStatusConditionClaimed, c, expected)
 				},
 				Entry("Scheduled", claimWithReason(claim.ConditionReasonScheduled),
 					[]string{claim.ConditionReasonScheduled}),
@@ -240,7 +149,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Runner reservation name indexer", func() {
 			DescribeTable("maps the reservation claim name",
 				func(r *maykonfluxcidevv1alpha1.Runner, expected []string) {
-					Expect(fieldIndexer.extractor(runner.FieldSpecInUseByName)(r)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, runner.FieldSpecInUseByName, r, expected)
 				},
 				Entry("reserved", runnerReservedBy("claim-a", "tenant-a"), []string{"claim-a"}),
 				Entry("not reserved", &maykonfluxcidevv1alpha1.Runner{}, []string{}),
@@ -250,7 +159,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 		Describe("Runner reservation namespace indexer", func() {
 			DescribeTable("maps the reservation claim namespace",
 				func(r *maykonfluxcidevv1alpha1.Runner, expected []string) {
-					Expect(fieldIndexer.extractor(runner.FieldSpecInUseByNamespace)(r)).Should(Equal(expected))
+					expectIndexValues(fieldIndexer, runner.FieldSpecInUseByNamespace, r, expected)
 				},
 				Entry("reserved", runnerReservedBy("claim-a", "tenant-a"), []string{"tenant-a"}),
 				Entry("not reserved", &maykonfluxcidevv1alpha1.Runner{}, []string{}),
@@ -266,7 +175,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 			fieldIndexer.err = registrationErr
 		})
 
-		DescribeTable("should stop registering and return the error",
+		DescribeTable("stops registering and returns the error",
 			func(failAt int) {
 				fieldIndexer.failAt = failAt
 
@@ -283,3 +192,112 @@ var _ = Describe("SetupFieldIndexers", func() {
 		)
 	})
 })
+
+// indexRegistration records one IndexField call.
+type indexRegistration struct {
+	object  client.Object
+	field   string
+	extract client.IndexerFunc
+}
+
+// recordingFieldIndexer records IndexField calls and can fail at a chosen call.
+type recordingFieldIndexer struct {
+	registrations []indexRegistration
+	failAt        int
+	err           error
+}
+
+// IndexField records the registration and returns the configured error at failAt.
+func (f *recordingFieldIndexer) IndexField(
+	_ context.Context,
+	object client.Object,
+	field string,
+	extract client.IndexerFunc,
+) error {
+	f.registrations = append(f.registrations, indexRegistration{
+		object:  object,
+		field:   field,
+		extract: extract,
+	})
+	if f.failAt == len(f.registrations) {
+		return f.err
+	}
+	return nil
+}
+
+// fields returns the registered field names.
+func (f *recordingFieldIndexer) fields() []string {
+	fields := make([]string, 0, len(f.registrations))
+	for _, registration := range f.registrations {
+		fields = append(fields, registration.field)
+	}
+	return fields
+}
+
+// objectFor returns the object registered for field, failing the spec when absent.
+func (f *recordingFieldIndexer) objectFor(field string) client.Object {
+	GinkgoHelper()
+	for _, registration := range f.registrations {
+		if registration.field == field {
+			return registration.object
+		}
+	}
+	Fail("no field indexer registered for " + field)
+	return nil
+}
+
+// extractor returns the extractor registered for field, failing the spec when absent.
+func (f *recordingFieldIndexer) extractor(field string) client.IndexerFunc {
+	GinkgoHelper()
+	for _, registration := range f.registrations {
+		if registration.field == field {
+			return registration.extract
+		}
+	}
+	Fail("no field indexer registered for " + field)
+	return nil
+}
+
+// runnerWithReadyCondition returns a Runner with a single Ready condition.
+func runnerWithReadyCondition(status metav1.ConditionStatus, reason string) *maykonfluxcidevv1alpha1.Runner {
+	return &maykonfluxcidevv1alpha1.Runner{
+		Status: maykonfluxcidevv1alpha1.RunnerStatus{
+			Conditions: []metav1.Condition{{
+				Type:   runner.ConditionTypeReady,
+				Status: status,
+				Reason: reason,
+			}},
+		},
+	}
+}
+
+// runnerReservedBy returns a Runner reserved by the named Claim.
+func runnerReservedBy(name, namespace string) *maykonfluxcidevv1alpha1.Runner {
+	return &maykonfluxcidevv1alpha1.Runner{
+		Spec: maykonfluxcidevv1alpha1.RunnerSpec{
+			InUseBy: &maykonfluxcidevv1alpha1.ClaimReference{
+				Name:      name,
+				Namespace: namespace,
+			},
+		},
+	}
+}
+
+// claimWithReason returns a Claim whose Claimed condition is false with the given reason.
+func claimWithReason(reason string) *maykonfluxcidevv1alpha1.Claim {
+	return &maykonfluxcidevv1alpha1.Claim{
+		Status: maykonfluxcidevv1alpha1.ClaimStatus{
+			Conditions: []metav1.Condition{{
+				Type:   claim.ConditionTypeClaimed,
+				Status: metav1.ConditionFalse,
+				Reason: reason,
+			}},
+		},
+	}
+}
+
+// expectIndexValues asserts that the extractor for field maps object to expected.
+func expectIndexValues(fieldIndexer *recordingFieldIndexer, field string, object client.Object, expected []string) {
+	GinkgoHelper()
+	Expect(fieldIndexer.extractor(field)(object)).Should(Equal(expected))
+}
