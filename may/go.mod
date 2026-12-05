@@ -4,15 +4,15 @@ go 1.26.0
 
 require (
 	github.com/go-logr/logr v1.4.4
-	github.com/konflux-ci/coverport/instrumentation/go v0.0.0-20260415131407-3607d12111f8
-	github.com/onsi/ginkgo/v2 v2.28.1
-	github.com/onsi/gomega v1.39.1
-	github.com/prometheus/client_golang v1.23.2
-	k8s.io/api v0.35.4
-	k8s.io/apimachinery v0.35.4
-	k8s.io/client-go v0.35.4
-	sigs.k8s.io/controller-runtime v0.23.3
-	sigs.k8s.io/kueue v0.17.1
+	github.com/konflux-ci/coverport/instrumentation/go v0.0.0-20261201141127-cb8a794b8f9b
+	github.com/onsi/ginkgo/v2 v2.35.0
+	github.com/onsi/gomega v1.44.0
+	github.com/prometheus/client_golang v1.25.0
+	k8s.io/api v0.37.3
+	k8s.io/apimachinery v0.37.3
+	k8s.io/client-go v0.37.3
+	sigs.k8s.io/controller-runtime v0.25.3
+	sigs.k8s.io/kueue v0.21.0
 )
 
 require (
