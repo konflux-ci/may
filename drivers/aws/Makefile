@@ -65,7 +65,8 @@ KIND_CLUSTER ?= driver-aws-test-e2e
 E2E_TAG ?= e2e_aws
 
 # Shared unit/e2e targets. Per-module differences are variables, not commands.
-include ../../hack/test.mk
+# Resolve the include against this Makefile, not the invocation directory.
+include $(dir $(lastword $(MAKEFILE_LIST)))../../hack/test.mk
 
 .PHONY: test-e2e-aws
 test-e2e-aws: test-e2e ## Run the AWS e2e tests. Expected an isolated environment using Kind with AWS credentials.

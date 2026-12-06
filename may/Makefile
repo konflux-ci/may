@@ -64,7 +64,8 @@ vet: ## Run go vet against code.
 KIND_CLUSTER ?= may-test-e2e
 
 # Shared unit/e2e targets. Per-module differences are variables, not commands.
-include ../hack/test.mk
+# Resolve the include against this Makefile, not the invocation directory.
+include $(dir $(lastword $(MAKEFILE_LIST)))../hack/test.mk
 
 .PHONY: test-e2e-smoke
 test-e2e-smoke: E2E_LABEL_FILTER = smoke

@@ -64,7 +64,8 @@ vet: ## Run go vet against code.
 KIND_CLUSTER ?= driver-ibm-test-e2e
 
 # Shared unit/e2e targets. Per-module differences are variables, not commands.
-include ../../hack/test.mk
+# Resolve the include against this Makefile, not the invocation directory.
+include $(dir $(lastword $(MAKEFILE_LIST)))../../hack/test.mk
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
