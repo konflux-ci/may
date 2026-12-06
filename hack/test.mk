@@ -12,7 +12,7 @@
 E2E_TAG ?= e2e
 E2E_TEST_TIMEOUT ?= 30m
 E2E_LABEL_FILTER ?=
-COVER_MODE ?= count
+COVER_MODE ?= atomic
 COVERPKG ?= ./...
 
 COVERPKG_FLAG = $(if $(COVERPKG),-coverpkg=$(COVERPKG))
