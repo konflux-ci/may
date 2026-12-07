@@ -11,8 +11,6 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 )
 
-var defaultScheme = newDefaultScheme()
-
 func newDefaultScheme() *runtime.Scheme {
 	s := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(s))
@@ -20,11 +18,20 @@ func newDefaultScheme() *runtime.Scheme {
 	return s
 }
 
-// Scheme returns the scheme shared by the default fake client. It is
-// initialized once and must not be modified; pass WithScheme to use a
-// different scheme.
+// Scheme returns a fresh scheme with the default core and MAY registrations.
+// It is not shared with any client; use FakeClient.Scheme for the scheme
+// bound to a specific fake client.
 func Scheme() *runtime.Scheme {
-	return defaultScheme
+	return newDefaultScheme()
+}
+
+// FakeClient is a controller-runtime fake client and the scheme it uses.
+type FakeClient struct {
+	client.WithWatch
+
+	// Scheme is the scheme used by the client. Use it when constructing the
+	// reconciler under test.
+	Scheme *runtime.Scheme
 }
 
 // Index is a field index registered on a fake client.
@@ -44,8 +51,8 @@ type options struct {
 // Option configures NewFakeClient.
 type Option func(*options)
 
-// WithScheme replaces the default scheme. The scheme must register the MAY
-// API types if the client relies on the default status subresources.
+// WithScheme replaces the default scheme. Default MAY status subresources are
+// registered only for MAY kinds the scheme recognizes.
 func WithScheme(s *runtime.Scheme) Option {
 	return func(o *options) {
 		o.scheme = s
@@ -74,18 +81,18 @@ func WithInterceptors(fns interceptor.Funcs) Option {
 	}
 }
 
-// NewFakeClient returns an independent controller-runtime fake client. The
-// scheme and status subresources are shared configuration; the object store
-// is not. Callers get a fresh client per call, never a singleton.
-func NewFakeClient(opts ...Option) client.WithWatch {
-	o := &options{scheme: defaultScheme}
+// NewFakeClient returns an independent controller-runtime fake client and the
+// scheme it uses. Each call builds a fresh default scheme unless WithScheme is
+// supplied, so parallel clients never share mutable scheme state.
+func NewFakeClient(opts ...Option) *FakeClient {
+	o := &options{scheme: newDefaultScheme()}
 	for _, opt := range opts {
 		opt(o)
 	}
 
 	builder := fake.NewClientBuilder().
 		WithScheme(o.scheme).
-		WithStatusSubresource(defaultStatusSubresources()...).
+		WithStatusSubresource(defaultStatusSubresources(o.scheme)...).
 		WithObjects(o.objects...)
 
 	if o.interceptors != nil {
@@ -94,18 +101,26 @@ func NewFakeClient(opts ...Option) client.WithWatch {
 	for _, index := range o.indexes {
 		builder = builder.WithIndex(index.Object, index.Field, index.Extract)
 	}
-	return builder.Build()
+	return &FakeClient{WithWatch: builder.Build(), Scheme: o.scheme}
 }
 
 // defaultStatusSubresources returns the MAY types that use a status
-// subresource in the CRDs. Registering them keeps Update from writing status
-// and makes Status().Update behave like a real API server.
-func defaultStatusSubresources() []client.Object {
-	return []client.Object{
+// subresource and are registered in the selected scheme. Registering them
+// keeps Update from writing status and makes Status().Update behave like a
+// real API server. Unregistered types are skipped so a core-only scheme works.
+func defaultStatusSubresources(s *runtime.Scheme) []client.Object {
+	candidates := []client.Object{
 		&maykonfluxcidevv1alpha1.Claim{},
 		&maykonfluxcidevv1alpha1.Runner{},
 		&maykonfluxcidevv1alpha1.DynamicHost{},
 		&maykonfluxcidevv1alpha1.DynamicHostAutoscaler{},
 		&maykonfluxcidevv1alpha1.StaticHost{},
 	}
+	registered := make([]client.Object, 0, len(candidates))
+	for _, obj := range candidates {
+		if _, _, err := s.ObjectKinds(obj); err == nil {
+			registered = append(registered, obj)
+		}
+	}
+	return registered
 }

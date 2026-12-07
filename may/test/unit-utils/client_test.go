@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -38,11 +39,17 @@ var _ = Describe("NewFakeClient", func() {
 		})).Should(Succeed())
 	})
 
-	It("exposes the default scheme", func() {
-		_, _, err := unitutils.Scheme().ObjectKinds(&maykonfluxcidevv1alpha1.Claim{})
+	It("binds the default scheme to the client", func() {
+		cli := unitutils.NewFakeClient()
+
+		_, _, err := cli.Scheme.ObjectKinds(&maykonfluxcidevv1alpha1.Claim{})
 		Expect(err).ShouldNot(HaveOccurred())
-		_, _, err = unitutils.Scheme().ObjectKinds(&corev1.Pod{})
+		_, _, err = cli.Scheme.ObjectKinds(&corev1.Pod{})
 		Expect(err).ShouldNot(HaveOccurred())
+	})
+
+	It("returns a fresh default scheme from the helper", func() {
+		Expect(unitutils.Scheme()).ShouldNot(BeIdenticalTo(unitutils.Scheme()))
 	})
 
 	It("seeds the client with the given objects", func() {
@@ -64,6 +71,24 @@ var _ = Describe("NewFakeClient", func() {
 
 		Expect(seeded.Get(ctx, client.ObjectKeyFromObject(claim), &maykonfluxcidevv1alpha1.Claim{})).
 			Should(Succeed())
+	})
+
+	It("gives each client an independent scheme", func() {
+		first := unitutils.NewFakeClient()
+		widget := &unstructured.Unstructured{}
+		widget.SetAPIVersion("example.com/v1")
+		widget.SetKind("Widget")
+		widget.SetName("widget")
+		widget.SetNamespace(testNamespace)
+		Expect(first.Create(ctx, widget)).Should(Succeed())
+
+		gvk := widget.GroupVersionKind()
+		_, err := first.Scheme.New(gvk)
+		Expect(err).ShouldNot(HaveOccurred())
+
+		second := unitutils.NewFakeClient()
+		_, err = second.Scheme.New(gvk)
+		Expect(err).Should(HaveOccurred())
 	})
 
 	It("supports field indexes for List selectors", func() {
@@ -122,8 +147,20 @@ var _ = Describe("NewFakeClient", func() {
 		claim := claimNamed("custom-scheme")
 		cli := unitutils.NewFakeClient(unitutils.WithScheme(s), unitutils.WithObjects(claim))
 
+		Expect(cli.Scheme).Should(BeIdenticalTo(s))
 		Expect(cli.Get(ctx, client.ObjectKeyFromObject(claim), &maykonfluxcidevv1alpha1.Claim{})).
 			Should(Succeed())
+	})
+
+	It("supports a core-only custom scheme", func() {
+		s := runtime.NewScheme()
+		Expect(clientgoscheme.AddToScheme(s)).Should(Succeed())
+
+		cli := unitutils.NewFakeClient(unitutils.WithScheme(s))
+		Expect(cli.Scheme).Should(BeIdenticalTo(s))
+		Expect(cli.Create(ctx, &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "core-pod", Namespace: testNamespace},
+		})).Should(Succeed())
 	})
 
 	It("treats status as a subresource for MAY types", func() {

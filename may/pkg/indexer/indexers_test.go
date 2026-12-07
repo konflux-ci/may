@@ -52,7 +52,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 			Expect(SetupFieldIndexers(context.Background(), fieldIndexer, logr.Discard())).Should(Succeed())
 		})
 
-		It("should register all six field indexers", func() {
+		It("should register all six field indexers as a set", func() {
 			// Registration order is not part of the contract; the six fields are a set.
 			Expect(fieldIndexer.Fields()).Should(ConsistOf(
 				runner.FieldStatusReady,
