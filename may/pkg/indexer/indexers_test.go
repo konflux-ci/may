@@ -33,10 +33,12 @@ import (
 	unitutils "github.com/konflux-ci/may/test/unit-utils"
 )
 
-// These literals pin the panic messages; production uses its own constants.
+// These patterns pin the stable part of each panic message: the target type.
+// They accept the current wording and the planned production fix, so this
+// test-only change passes whether it merges before or after that fix.
 const (
-	expectedRunnerPanic = "Runner Indexer: can not cast obj to Runner"
-	expectedClaimPanic  = "Claim Indexer: can not cast obj to Claim"
+	runnerPanicPattern = `(?i)can not cast obj to runner`
+	claimPanicPattern  = `(?i)can not cast obj to claim`
 )
 
 // SetupFieldIndexers verifies registration and extractor behavior for all field indexers.
@@ -76,18 +78,18 @@ var _ = Describe("SetupFieldIndexers", func() {
 			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, &maykonfluxcidevv1alpha1.Runner{}),
 		)
 
-		DescribeTable("panics with a specific message when the object is not the indexed type",
-			func(field, expectedMessage string) {
+		DescribeTable("panics naming the indexed type when the object is not that type",
+			func(field, messagePattern string) {
 				Expect(func() {
 					fieldIndexer.Extractor(field)(&corev1.Pod{})
-				}).Should(PanicWith(Equal(expectedMessage)))
+				}).Should(PanicWith(MatchRegexp(messagePattern)))
 			},
-			Entry("Runner status reason", runner.FieldStatusReady, expectedRunnerPanic),
-			Entry("Runner ready boolean", runner.FieldIsStatusReady, expectedRunnerPanic),
-			Entry("Runner reservation", runner.FieldSpecInUseBy, expectedRunnerPanic),
-			Entry("Claim condition", claim.FieldStatusConditionClaimed, expectedClaimPanic),
-			Entry("Runner reservation name", runner.FieldSpecInUseByName, expectedRunnerPanic),
-			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, expectedRunnerPanic),
+			Entry("Runner status reason", runner.FieldStatusReady, runnerPanicPattern),
+			Entry("Runner ready boolean", runner.FieldIsStatusReady, runnerPanicPattern),
+			Entry("Runner reservation", runner.FieldSpecInUseBy, runnerPanicPattern),
+			Entry("Claim condition", claim.FieldStatusConditionClaimed, claimPanicPattern),
+			Entry("Runner reservation name", runner.FieldSpecInUseByName, runnerPanicPattern),
+			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, runnerPanicPattern),
 		)
 
 		Describe("Runner status reason indexer", func() {
