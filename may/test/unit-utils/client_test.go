@@ -164,16 +164,56 @@ var _ = Describe("NewFakeClient", func() {
 		})).Should(Succeed())
 	})
 
-	It("supports a MAY type registered under multiple kinds", func() {
+	It("applies status-subresource behavior to an aliased MAY kind", func() {
 		s := runtime.NewScheme()
 		Expect(clientgoscheme.AddToScheme(s)).Should(Succeed())
 		Expect(maykonfluxcidevv1alpha1.AddToScheme(s)).Should(Succeed())
 		alias := schema.GroupVersionKind{Group: "example.com", Version: "v1", Kind: "ClaimAlias"}
 		s.AddKnownTypeWithName(alias, &maykonfluxcidevv1alpha1.Claim{})
 
-		Expect(func() {
-			unitutils.NewFakeClient(unitutils.WithScheme(s))
-		}).ShouldNot(Panic())
+		claim := &unstructured.Unstructured{Object: map[string]interface{}{
+			"spec": map[string]interface{}{"flavor": "flavor-a"},
+		}}
+		claim.SetGroupVersionKind(alias)
+		claim.SetName("alias-claim")
+		claim.SetNamespace(testNamespace)
+
+		cli := unitutils.NewFakeClient(unitutils.WithScheme(s), unitutils.WithObjects(claim))
+		key := client.ObjectKeyFromObject(claim)
+
+		read := &unstructured.Unstructured{}
+		read.SetGroupVersionKind(alias)
+		Expect(cli.Get(ctx, key, read)).Should(Succeed())
+
+		Expect(unstructured.SetNestedField(read.Object, "flavor-b", "spec", "flavor")).Should(Succeed())
+		Expect(unstructured.SetNestedSlice(read.Object, []interface{}{
+			map[string]interface{}{"type": "Claimed", "status": "True", "reason": "Scheduled"},
+		}, "status", "conditions")).Should(Succeed())
+		Expect(cli.Update(ctx, read)).Should(Succeed())
+
+		afterUpdate := &unstructured.Unstructured{}
+		afterUpdate.SetGroupVersionKind(alias)
+		Expect(cli.Get(ctx, key, afterUpdate)).Should(Succeed())
+		flavor, found, err := unstructured.NestedString(afterUpdate.Object, "spec", "flavor")
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(flavor).Should(Equal("flavor-b"))
+		_, statusFound, err := unstructured.NestedSlice(afterUpdate.Object, "status", "conditions")
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(statusFound).Should(BeFalse(), "Update must not persist status for the alias GVK")
+
+		Expect(unstructured.SetNestedSlice(afterUpdate.Object, []interface{}{
+			map[string]interface{}{"type": "Claimed", "status": "True", "reason": "Scheduled"},
+		}, "status", "conditions")).Should(Succeed())
+		Expect(cli.Status().Update(ctx, afterUpdate)).Should(Succeed())
+
+		afterStatus := &unstructured.Unstructured{}
+		afterStatus.SetGroupVersionKind(alias)
+		Expect(cli.Get(ctx, key, afterStatus)).Should(Succeed())
+		conditions, found, err := unstructured.NestedSlice(afterStatus.Object, "status", "conditions")
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(conditions).Should(HaveLen(1))
 	})
 
 	It("treats status as a subresource for MAY types", func() {
