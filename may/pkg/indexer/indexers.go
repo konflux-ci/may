@@ -11,6 +11,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+const (
+	runnerPanicMessage = "Runner Indexer: can not cast obj to Runner"
+	claimPanicMessage  = "Claim Indexer: can not cast obj to Claim"
+)
+
 func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, setupLog logr.Logger) error {
 	if err := fieldIndexer.
 		IndexField(
@@ -20,7 +25,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(runnerPanicMessage)
 				}
 
 				if cr := runner.StatusConditionReadyReason(*r); cr != "" {
@@ -40,7 +45,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(runnerPanicMessage)
 				}
 
 				if runner.IsReady(*r) {
@@ -60,7 +65,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(runnerPanicMessage)
 				}
 
 				if runner.IsReserved(*r) {
@@ -80,7 +85,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				c, ok := o.(*maykonfluxcidevv1alpha1.Claim)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to Claim")
+					panic(claimPanicMessage)
 				}
 				return []string{claim.ClaimedConditionReason(*c)}
 			},
@@ -96,7 +101,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(runnerPanicMessage)
 				}
 
 				if !runner.IsReserved(*r) {
@@ -116,7 +121,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(runnerPanicMessage)
 				}
 
 				if !runner.IsReserved(*r) {

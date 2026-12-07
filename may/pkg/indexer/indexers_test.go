@@ -30,14 +30,21 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 	"github.com/konflux-ci/may/pkg/claim"
 	"github.com/konflux-ci/may/pkg/runner"
+	unitutils "github.com/konflux-ci/may/test/unit-utils"
+)
+
+// These literals pin the panic messages; production uses its own constants.
+const (
+	expectedRunnerPanic = "Runner Indexer: can not cast obj to Runner"
+	expectedClaimPanic  = "Claim Indexer: can not cast obj to Claim"
 )
 
 // SetupFieldIndexers verifies registration and extractor behavior for all field indexers.
 var _ = Describe("SetupFieldIndexers", func() {
-	var fieldIndexer *recordingFieldIndexer
+	var fieldIndexer *unitutils.RecordingFieldIndexer
 
 	BeforeEach(func() {
-		fieldIndexer = &recordingFieldIndexer{}
+		fieldIndexer = &unitutils.RecordingFieldIndexer{}
 	})
 
 	When("every indexer registers successfully", func() {
@@ -47,7 +54,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 
 		It("should register all six field indexers", func() {
 			// Registration order is not part of the contract; the six fields are a set.
-			Expect(fieldIndexer.fields()).Should(ConsistOf(
+			Expect(fieldIndexer.Fields()).Should(ConsistOf(
 				runner.FieldStatusReady,
 				runner.FieldIsStatusReady,
 				runner.FieldSpecInUseBy,
@@ -59,7 +66,7 @@ var _ = Describe("SetupFieldIndexers", func() {
 
 		DescribeTable("registers the indexer for the expected object type",
 			func(field string, expected client.Object) {
-				Expect(fieldIndexer.objectFor(field)).Should(BeAssignableToTypeOf(expected))
+				Expect(fieldIndexer.ObjectFor(field)).Should(BeAssignableToTypeOf(expected))
 			},
 			Entry("Runner status reason", runner.FieldStatusReady, &maykonfluxcidevv1alpha1.Runner{}),
 			Entry("Runner ready boolean", runner.FieldIsStatusReady, &maykonfluxcidevv1alpha1.Runner{}),
@@ -69,18 +76,18 @@ var _ = Describe("SetupFieldIndexers", func() {
 			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, &maykonfluxcidevv1alpha1.Runner{}),
 		)
 
-		DescribeTable("panics when the object is not the indexed type",
-			func(field string) {
+		DescribeTable("panics with a specific message when the object is not the indexed type",
+			func(field, expectedMessage string) {
 				Expect(func() {
-					fieldIndexer.extractor(field)(&corev1.Pod{})
-				}).Should(Panic())
+					fieldIndexer.Extractor(field)(&corev1.Pod{})
+				}).Should(PanicWith(Equal(expectedMessage)))
 			},
-			Entry("Runner status reason", runner.FieldStatusReady),
-			Entry("Runner ready boolean", runner.FieldIsStatusReady),
-			Entry("Runner reservation", runner.FieldSpecInUseBy),
-			Entry("Claim condition", claim.FieldStatusConditionClaimed),
-			Entry("Runner reservation name", runner.FieldSpecInUseByName),
-			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace),
+			Entry("Runner status reason", runner.FieldStatusReady, expectedRunnerPanic),
+			Entry("Runner ready boolean", runner.FieldIsStatusReady, expectedRunnerPanic),
+			Entry("Runner reservation", runner.FieldSpecInUseBy, expectedRunnerPanic),
+			Entry("Claim condition", claim.FieldStatusConditionClaimed, expectedClaimPanic),
+			Entry("Runner reservation name", runner.FieldSpecInUseByName, expectedRunnerPanic),
+			Entry("Runner reservation namespace", runner.FieldSpecInUseByNamespace, expectedRunnerPanic),
 		)
 
 		Describe("Runner status reason indexer", func() {
@@ -175,16 +182,16 @@ var _ = Describe("SetupFieldIndexers", func() {
 
 		BeforeEach(func() {
 			registrationErr = errors.New("indexer registration failed")
-			fieldIndexer.err = registrationErr
+			fieldIndexer.Err = registrationErr
 		})
 
 		DescribeTable("stops registering and returns the error",
 			func(failAt int) {
-				fieldIndexer.failAt = failAt
+				fieldIndexer.FailAt = failAt
 
 				Expect(SetupFieldIndexers(context.Background(), fieldIndexer, logr.Discard())).
 					Should(MatchError(registrationErr))
-				Expect(fieldIndexer.registrations).Should(HaveLen(failAt))
+				Expect(fieldIndexer.Registrations).Should(HaveLen(failAt))
 			},
 			Entry("first indexer", 1),
 			Entry("second indexer", 2),
@@ -195,71 +202,6 @@ var _ = Describe("SetupFieldIndexers", func() {
 		)
 	})
 })
-
-// indexRegistration records one IndexField call.
-type indexRegistration struct {
-	object  client.Object
-	field   string
-	extract client.IndexerFunc
-}
-
-// recordingFieldIndexer records IndexField calls and can fail at a chosen call.
-type recordingFieldIndexer struct {
-	registrations []indexRegistration
-	failAt        int
-	err           error
-}
-
-// IndexField records the registration and returns the configured error at failAt.
-func (f *recordingFieldIndexer) IndexField(
-	_ context.Context,
-	object client.Object,
-	field string,
-	extract client.IndexerFunc,
-) error {
-	f.registrations = append(f.registrations, indexRegistration{
-		object:  object,
-		field:   field,
-		extract: extract,
-	})
-	if f.failAt == len(f.registrations) {
-		return f.err
-	}
-	return nil
-}
-
-// fields returns the registered field names.
-func (f *recordingFieldIndexer) fields() []string {
-	fields := make([]string, 0, len(f.registrations))
-	for _, registration := range f.registrations {
-		fields = append(fields, registration.field)
-	}
-	return fields
-}
-
-// objectFor returns the object registered for field, failing the spec when absent.
-func (f *recordingFieldIndexer) objectFor(field string) client.Object {
-	GinkgoHelper()
-	for _, registration := range f.registrations {
-		if registration.field == field {
-			return registration.object
-		}
-	}
-	Fail("no field indexer registered for " + field)
-	return nil
-}
-
-// extractor returns the extractor registered for field, failing the spec when absent.
-func (f *recordingFieldIndexer) extractor(field string) client.IndexerFunc {
-	GinkgoHelper()
-	for _, registration := range f.registrations {
-		if registration.field == field {
-			return registration.extract
-		}
-	}
-	Fail("no field indexer registered for " + field)
-	return nil
-}
 
 // runnerWithReadyCondition returns a Runner with a single Ready condition.
 func runnerWithReadyCondition(status metav1.ConditionStatus, reason string) *maykonfluxcidevv1alpha1.Runner {
@@ -300,7 +242,12 @@ func claimWithReason(reason string) *maykonfluxcidevv1alpha1.Claim {
 }
 
 // expectIndexValues asserts that the extractor for field maps object to expected.
-func expectIndexValues(fieldIndexer *recordingFieldIndexer, field string, object client.Object, expected []string) {
+func expectIndexValues(
+	fieldIndexer *unitutils.RecordingFieldIndexer,
+	field string,
+	object client.Object,
+	expected []string,
+) {
 	GinkgoHelper()
-	Expect(fieldIndexer.extractor(field)(object)).Should(Equal(expected))
+	Expect(fieldIndexer.Extractor(field)(object)).Should(Equal(expected))
 }
