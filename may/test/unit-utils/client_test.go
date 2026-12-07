@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -42,9 +43,9 @@ var _ = Describe("NewFakeClient", func() {
 	It("binds the default scheme to the client", func() {
 		cli := unitutils.NewFakeClient()
 
-		_, _, err := cli.Scheme.ObjectKinds(&maykonfluxcidevv1alpha1.Claim{})
+		_, _, err := cli.Scheme().ObjectKinds(&maykonfluxcidevv1alpha1.Claim{})
 		Expect(err).ShouldNot(HaveOccurred())
-		_, _, err = cli.Scheme.ObjectKinds(&corev1.Pod{})
+		_, _, err = cli.Scheme().ObjectKinds(&corev1.Pod{})
 		Expect(err).ShouldNot(HaveOccurred())
 	})
 
@@ -83,11 +84,11 @@ var _ = Describe("NewFakeClient", func() {
 		Expect(first.Create(ctx, widget)).Should(Succeed())
 
 		gvk := widget.GroupVersionKind()
-		_, err := first.Scheme.New(gvk)
+		_, err := first.Scheme().New(gvk)
 		Expect(err).ShouldNot(HaveOccurred())
 
 		second := unitutils.NewFakeClient()
-		_, err = second.Scheme.New(gvk)
+		_, err = second.Scheme().New(gvk)
 		Expect(err).Should(HaveOccurred())
 	})
 
@@ -147,7 +148,7 @@ var _ = Describe("NewFakeClient", func() {
 		claim := claimNamed("custom-scheme")
 		cli := unitutils.NewFakeClient(unitutils.WithScheme(s), unitutils.WithObjects(claim))
 
-		Expect(cli.Scheme).Should(BeIdenticalTo(s))
+		Expect(cli.Scheme()).Should(BeIdenticalTo(s))
 		Expect(cli.Get(ctx, client.ObjectKeyFromObject(claim), &maykonfluxcidevv1alpha1.Claim{})).
 			Should(Succeed())
 	})
@@ -157,10 +158,22 @@ var _ = Describe("NewFakeClient", func() {
 		Expect(clientgoscheme.AddToScheme(s)).Should(Succeed())
 
 		cli := unitutils.NewFakeClient(unitutils.WithScheme(s))
-		Expect(cli.Scheme).Should(BeIdenticalTo(s))
+		Expect(cli.Scheme()).Should(BeIdenticalTo(s))
 		Expect(cli.Create(ctx, &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "core-pod", Namespace: testNamespace},
 		})).Should(Succeed())
+	})
+
+	It("supports a MAY type registered under multiple kinds", func() {
+		s := runtime.NewScheme()
+		Expect(clientgoscheme.AddToScheme(s)).Should(Succeed())
+		Expect(maykonfluxcidevv1alpha1.AddToScheme(s)).Should(Succeed())
+		alias := schema.GroupVersionKind{Group: "example.com", Version: "v1", Kind: "ClaimAlias"}
+		s.AddKnownTypeWithName(alias, &maykonfluxcidevv1alpha1.Claim{})
+
+		Expect(func() {
+			unitutils.NewFakeClient(unitutils.WithScheme(s))
+		}).ShouldNot(Panic())
 	})
 
 	It("treats status as a subresource for MAY types", func() {

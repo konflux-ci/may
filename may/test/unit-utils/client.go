@@ -1,6 +1,7 @@
 package unitutils
 
 import (
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -19,20 +20,20 @@ func newDefaultScheme() *runtime.Scheme {
 }
 
 // Scheme returns a fresh scheme with the default core and MAY registrations.
-// It is not shared with any client; use FakeClient.Scheme for the scheme
-// bound to a specific fake client.
+// It is not shared with any client; use the client's Scheme() method for the
+// scheme bound to a specific fake client.
 func Scheme() *runtime.Scheme {
 	return newDefaultScheme()
 }
 
-// FakeClient is a controller-runtime fake client and the scheme it uses.
+// FakeClient is a controller-runtime fake client. Its embedded client
+// implements client.WithWatch; call Scheme() to get the scheme bound to the
+// client.
 type FakeClient struct {
 	client.WithWatch
-
-	// Scheme is the scheme used by the client. Use it when constructing the
-	// reconciler under test.
-	Scheme *runtime.Scheme
 }
+
+var _ client.WithWatch = (*FakeClient)(nil)
 
 // Index is a field index registered on a fake client.
 type Index struct {
@@ -81,9 +82,10 @@ func WithInterceptors(fns interceptor.Funcs) Option {
 	}
 }
 
-// NewFakeClient returns an independent controller-runtime fake client and the
-// scheme it uses. Each call builds a fresh default scheme unless WithScheme is
-// supplied, so parallel clients never share mutable scheme state.
+// NewFakeClient returns an independent controller-runtime fake client. Each
+// call builds a fresh default scheme unless WithScheme is supplied, so parallel
+// clients never share mutable scheme state. Use the client's Scheme() method
+// for the scheme it uses.
 func NewFakeClient(opts ...Option) *FakeClient {
 	o := &options{scheme: newDefaultScheme()}
 	for _, opt := range opts {
@@ -101,13 +103,14 @@ func NewFakeClient(opts ...Option) *FakeClient {
 	for _, index := range o.indexes {
 		builder = builder.WithIndex(index.Object, index.Field, index.Extract)
 	}
-	return &FakeClient{WithWatch: builder.Build(), Scheme: o.scheme}
+	return &FakeClient{WithWatch: builder.Build()}
 }
 
-// defaultStatusSubresources returns the MAY types that use a status
-// subresource and are registered in the selected scheme. Registering them
-// keeps Update from writing status and makes Status().Update behave like a
-// real API server. Unregistered types are skipped so a core-only scheme works.
+// defaultStatusSubresources returns status registrations for every GVK of the
+// MAY types that the selected scheme recognizes. Each registration is an
+// unstructured object with an explicit GVK, so a scheme that registers a MAY
+// type under multiple kinds does not make the fake builder's GVK lookup
+// ambiguous. Unregistered types are skipped so a core-only scheme works.
 func defaultStatusSubresources(s *runtime.Scheme) []client.Object {
 	candidates := []client.Object{
 		&maykonfluxcidevv1alpha1.Claim{},
@@ -118,8 +121,14 @@ func defaultStatusSubresources(s *runtime.Scheme) []client.Object {
 	}
 	registered := make([]client.Object, 0, len(candidates))
 	for _, obj := range candidates {
-		if _, _, err := s.ObjectKinds(obj); err == nil {
-			registered = append(registered, obj)
+		gvks, _, err := s.ObjectKinds(obj)
+		if err != nil {
+			continue
+		}
+		for _, gvk := range gvks {
+			u := &unstructured.Unstructured{}
+			u.SetGroupVersionKind(gvk)
+			registered = append(registered, u)
 		}
 	}
 	return registered
