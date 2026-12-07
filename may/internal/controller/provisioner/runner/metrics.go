@@ -21,24 +21,29 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )
 
+const (
+	metricRunnerSubsystem string = "runner"
+	metricRunnerNamespace string = "may"
+)
+
 var (
 	runnerCleaningFailed = prometheus.NewCounter(prometheus.CounterOpts{
-		Namespace: "may",
-		Subsystem: "runner",
+		Namespace: metricRunnerNamespace,
+		Subsystem: metricRunnerSubsystem,
 		Name:      "cleaning_failed",
 		Help:      "Total number of runners whose cleanup hooks failed",
 	})
 
 	runnerInitialized = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: "may",
-		Subsystem: "runner",
+		Namespace: metricRunnerNamespace,
+		Subsystem: metricRunnerSubsystem,
 		Name:      "initialized",
 		Help:      "Total number of runners initialized",
 	}, []string{"type", "result"})
 
 	runnerDeleted = prometheus.NewCounter(prometheus.CounterOpts{
-		Namespace: "may",
-		Subsystem: "runner",
+		Namespace: metricRunnerNamespace,
+		Subsystem: metricRunnerSubsystem,
 		Name:      "deleted",
 		Help:      "Total number of runners that completed cleanup and were deleted",
 	})
