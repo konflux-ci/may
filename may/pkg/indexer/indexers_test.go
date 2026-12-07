@@ -149,10 +149,8 @@ var _ = Describe("SetupFieldIndexers", func() {
 					[]string{claim.ConditionReasonPending}),
 				Entry("Unclaimable", claimWithReason(claim.ConditionReasonUnclaimable),
 					[]string{claim.ConditionReasonUnclaimable}),
-				// The Claim indexer returns [""] for an absent or empty reason today, unlike
-				// the Ready reason indexer. Pinned pending the KFLUXINFRA-3518 open question.
-				Entry("Claimed condition is absent", &maykonfluxcidevv1alpha1.Claim{}, []string{""}),
-				Entry("Claimed condition has an empty reason", claimWithReason(""), []string{""}),
+				Entry("Claimed condition is absent", &maykonfluxcidevv1alpha1.Claim{}, []string{}),
+				Entry("Claimed condition has an empty reason", claimWithReason(""), []string{}),
 			)
 		})
 
