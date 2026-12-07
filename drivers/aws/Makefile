@@ -57,45 +57,22 @@ fmt: ## Run go fmt against code.
 vet: ## Run go vet against code.
 	go vet ./...
 
-.PHONY: test
-test: manifests generate fmt vet setup-envtest ## Run tests.
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test ./... -coverprofile cover.out -covermode atomic
-
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
 # The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
 # CertManager is installed by default; skip with:
 # - CERT_MANAGER_INSTALL_SKIP=true
 KIND_CLUSTER ?= driver-aws-test-e2e
+E2E_TAG ?= e2e_aws
 
-.PHONY: setup-test-e2e
-setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
-	@command -v $(KIND) >/dev/null 2>&1 || { \
-		echo "Kind is not installed. Please install Kind manually."; \
-		exit 1; \
-	}
-	@case "$$($(KIND) get clusters)" in \
-		*"$(KIND_CLUSTER)"*) \
-			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
-		*) \
-			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			$(KIND) create cluster --name $(KIND_CLUSTER) ;; \
-	esac
+# Shared unit/e2e targets. Per-module differences are variables, not commands.
+# Resolve the include against this Makefile, not the invocation directory.
+include $(dir $(lastword $(MAKEFILE_LIST)))../../hack/test.mk
 
 .PHONY: test-e2e-aws
-test-e2e-aws: setup-test-e2e manifests generate fmt vet ## Run the AWS e2e tests. Expected an isolated environment using Kind with AWS credentials.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e_aws ./test/e2e/ -v -ginkgo.v || status=$$?; \
-	$(MAKE) cleanup-test-e2e || cleanup_status=$$?; \
-	exit $${status:-$${cleanup_status:-0}}
+test-e2e-aws: test-e2e ## Run the AWS e2e tests. Expected an isolated environment using Kind with AWS credentials.
 
 .PHONY: test-e2e-aws-coverage
-test-e2e-aws-coverage: setup-test-e2e manifests generate fmt vet ## Run the AWS e2e tests with coverage. Expected an isolated environment using Kind with AWS credentials.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) ENABLE_COVERAGE=$(ENABLE_COVERAGE) go test -tags=e2e_aws ./test/e2e/ -v -ginkgo.v || status=$$?; \
-	if [ "$(ENABLE_COVERAGE)" != "true" ]; then $(MAKE) cleanup-test-e2e || cleanup_status=$$?; fi; \
-	exit $${status:-$${cleanup_status:-0}}
-
-.PHONY: cleanup-test-e2e
-cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
-	@$(KIND) delete cluster --name $(KIND_CLUSTER)
+test-e2e-aws-coverage: test-e2e-coverage ## Run the AWS e2e tests with coverage. Expected an isolated environment using Kind with AWS credentials.
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
