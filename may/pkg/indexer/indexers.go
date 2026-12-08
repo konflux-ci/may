@@ -88,7 +88,11 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 				if !ok {
 					panic(errClaimCast)
 				}
-				return []string{claim.ClaimedConditionReason(*c)}
+				reason := claim.ClaimedConditionReason(*c)
+				if reason == "" {
+					return []string{}
+				}
+				return []string{reason}
 			},
 		); err != nil {
 		setupLog.Error(err, fmt.Sprintf("unable to set up Claim Indexer for `%s`", claim.FieldStatusConditionClaimed))
