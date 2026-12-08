@@ -18,8 +18,9 @@ func HasFlavor(annotations map[string]string) bool {
 	return false
 }
 
-// ExtractFlavor returns the flavor suffix of the first matching annotation key.
-// A key equal to the prefix alone has no flavor and is ignored.
+// ExtractFlavor returns the flavor suffix of one annotation key that uses the
+// flavor prefix. A key equal to the prefix alone has no flavor and is skipped.
+// If several keys match, the selected key is undefined.
 func ExtractFlavor(annotations map[string]string) (string, bool) {
 	for l := range annotations {
 		if flavor, found := strings.CutPrefix(l, KueueFlavorLabelPrefix); found && flavor != "" {
