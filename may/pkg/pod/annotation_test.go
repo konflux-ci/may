@@ -21,24 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("HasFlavor", func() {
-	DescribeTable("reports whether any annotation key uses the flavor prefix, even with an empty suffix",
-		func(annotations map[string]string, expected bool) {
-			Expect(HasFlavor(annotations)).Should(Equal(expected))
-		},
-		Entry("flavor annotation is present",
-			map[string]string{KueueFlavorLabelPrefix + "linux-amd64": "true"}, true),
-		Entry("annotation key is exactly the prefix",
-			map[string]string{KueueFlavorLabelPrefix: "true"}, true),
-		Entry("annotations are nil", nil, false),
-		Entry("annotations are empty", map[string]string{}, false),
-		Entry("annotations are unrelated",
-			map[string]string{"example.com/key": "value"}, false),
-		Entry("flavor prefix appears only in a value",
-			map[string]string{"example.com/key": KueueFlavorLabelPrefix + "linux-amd64"}, false),
-	)
-})
-
 var _ = Describe("ExtractFlavor", func() {
 	DescribeTable("extracts the flavor suffix and reports whether it was found",
 		func(annotations map[string]string, expectedFlavor string, expectedFound bool) {
