@@ -18,7 +18,6 @@ package dynamichost
 
 import (
 	"context"
-	"errors"
 	"maps"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -100,16 +99,13 @@ func (r *DynamicHostReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 }
 
 func (r *DynamicHostReconciler) drainHost(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost) error {
-	u := maykonfluxcidevv1alpha1.Runner{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      h.Name,
-			Namespace: h.Namespace,
-		},
-	}
-	if err := r.Get(ctx, client.ObjectKeyFromObject(&u), &u); err != nil {
+	u := maykonfluxcidevv1alpha1.Runner{}
+	if err := r.Get(ctx, client.ObjectKeyFromObject(&h), &u); err != nil {
 		if kerrors.IsNotFound(err) {
 			// the runner was deleted, so we can mark the host as drained
 			h.Status.State = new(maykonfluxcidevv1alpha1.HostActualStateDrained)
+			h.Status.Runners.Ready = 0
+			h.Status.Runners.NotReady = 0
 			return r.Status().Update(ctx, &h)
 		}
 		return err
@@ -127,44 +123,66 @@ func (r *DynamicHostReconciler) drainHost(ctx context.Context, h maykonfluxcidev
 	return nil
 }
 
-func (r *DynamicHostReconciler) ensureRunnersInfoIsInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost, rr maykonfluxcidevv1alpha1.Runner) (bool, error) {
-	uR, errR := r.ensureReadyRunnersAreInStatus(ctx, h, rr)
-	uP, errP := r.ensureRunnersPipelinesAreInStatus(ctx, h, rr)
-	return uP || uR, errors.Join(errP, errR)
+func (r *DynamicHostReconciler) ensureRunnersInfoIsInStatus(
+	ctx context.Context,
+	h maykonfluxcidevv1alpha1.DynamicHost,
+	u maykonfluxcidevv1alpha1.Runner,
+) (bool, error) {
+	h, uR := r.ensureReadyRunnersAreInStatus(h, u)
+	h, uP := r.ensureRunnersPipelineRunsAreInStatus(h, u)
+	if uR || uP {
+		return true, r.Status().Update(ctx, &h)
+	}
+	return false, nil
 }
 
-func (r *DynamicHostReconciler) ensureReadyRunnersAreInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost, u maykonfluxcidevv1alpha1.Runner) (bool, error) {
-	ready := 0
-	if runner.IsReady(u) {
-		ready++
-	}
-	notReady := 1 - ready
+func (r *DynamicHostReconciler) ensureReadyRunnersAreInStatus(
+	h maykonfluxcidevv1alpha1.DynamicHost,
+	u maykonfluxcidevv1alpha1.Runner,
+) (maykonfluxcidevv1alpha1.DynamicHost, bool) {
+	ready, notReady := r.calculateReadyRunners(u)
 
 	// check if already up to date
 	if ready == h.Status.Runners.Ready && notReady == h.Status.Runners.NotReady {
-		return false, nil
+		return h, false
 	}
 
 	h.Status.Runners.Ready = ready
 	h.Status.Runners.NotReady = notReady
-	return true, r.Status().Update(ctx, &h)
+	return h, true
 }
 
-func (r *DynamicHostReconciler) ensureRunnersPipelinesAreInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost, u maykonfluxcidevv1alpha1.Runner) (bool, error) {
+func (r *DynamicHostReconciler) calculateReadyRunners(u maykonfluxcidevv1alpha1.Runner) (int, int) {
+	switch {
+	case runner.IsReady(u):
+		return 1, 0
+	default:
+		return 0, 1
+	}
+}
+
+func (r *DynamicHostReconciler) ensureRunnersPipelineRunsAreInStatus(
+	h maykonfluxcidevv1alpha1.DynamicHost,
+	u maykonfluxcidevv1alpha1.Runner,
+) (maykonfluxcidevv1alpha1.DynamicHost, bool) {
 	n, ok := u.Labels["tekton.dev/pipeline"]
 	if !ok {
-		return false, nil
+		return h, false
 	}
 
 	if n == h.Status.Pipeline {
-		return false, nil
+		return h, false
 	}
 
 	h.Status.Pipeline = n
-	return true, r.Status().Update(ctx, &h)
+	return h, true
 }
 
-func (r *DynamicHostReconciler) ensureDynamicHostIsDraining(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost, u maykonfluxcidevv1alpha1.Runner) (bool, error) {
+func (r *DynamicHostReconciler) ensureDynamicHostIsDraining(
+	ctx context.Context,
+	h maykonfluxcidevv1alpha1.DynamicHost,
+	u maykonfluxcidevv1alpha1.Runner,
+) (bool, error) {
 	if u.DeletionTimestamp.IsZero() {
 		return false, nil
 	}
@@ -178,7 +196,7 @@ func (r *DynamicHostReconciler) finalize(ctx context.Context, h maykonfluxcidevv
 	l := logf.FromContext(ctx).WithValues("phase", "finalize")
 
 	l.Info("deleting the runner")
-	if err := r.ensureHostRunnerIsDeleted(ctx, &h); err != nil {
+	if done, err := r.ensureHostRunnerIsDeleted(ctx, &h); err != nil || !done {
 		return err
 	}
 
@@ -241,7 +259,7 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 	return nil
 }
 
-func (r *DynamicHostReconciler) ensureHostRunnerIsDeleted(ctx context.Context, h *maykonfluxcidevv1alpha1.DynamicHost) error {
+func (r *DynamicHostReconciler) ensureHostRunnerIsDeleted(ctx context.Context, h *maykonfluxcidevv1alpha1.DynamicHost) (bool, error) {
 	u := maykonfluxcidevv1alpha1.Runner{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      h.Name,
@@ -251,20 +269,20 @@ func (r *DynamicHostReconciler) ensureHostRunnerIsDeleted(ctx context.Context, h
 	if err := r.Get(ctx, client.ObjectKeyFromObject(&u), &u); err != nil {
 		if kerrors.IsNotFound(err) {
 			// make sure it was deleted on the APIServer
-			return client.IgnoreNotFound(r.Delete(ctx, &u))
+			return true, client.IgnoreNotFound(r.Delete(ctx, &u))
 		}
-		return err
+		return false, err
 	}
 
 	// if not already marked for deletion
 	if u.DeletionTimestamp.IsZero() {
-		return r.Delete(ctx, &u)
+		return false, r.Delete(ctx, &u)
 	}
 
 	if controllerutil.RemoveFinalizer(&u, constants.HostControllerFinalizer) {
-		return r.Update(ctx, &u)
+		return false, r.Update(ctx, &u)
 	}
-	return nil
+	return false, nil
 }
 
 // SetupWithManager sets up the controller with the Manager.
