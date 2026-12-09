@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/go-logr/logr"
@@ -9,6 +10,11 @@ import (
 	"github.com/konflux-ci/may/pkg/claim"
 	"github.com/konflux-ci/may/pkg/runner"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+var (
+	errRunnerCast = errors.New("runner indexer: can not cast obj to Runner")
+	errClaimCast  = errors.New("claim indexer: can not cast obj to Claim")
 )
 
 func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, setupLog logr.Logger) error {
@@ -20,7 +26,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(errRunnerCast)
 				}
 
 				if cr := runner.StatusConditionReadyReason(*r); cr != "" {
@@ -40,7 +46,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(errRunnerCast)
 				}
 
 				if runner.IsReady(*r) {
@@ -60,7 +66,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(errRunnerCast)
 				}
 
 				if runner.IsReserved(*r) {
@@ -80,9 +86,13 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				c, ok := o.(*maykonfluxcidevv1alpha1.Claim)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to Claim")
+					panic(errClaimCast)
 				}
-				return []string{claim.ClaimedConditionReason(*c)}
+				reason := claim.ClaimedConditionReason(*c)
+				if reason == "" {
+					return []string{}
+				}
+				return []string{reason}
 			},
 		); err != nil {
 		setupLog.Error(err, fmt.Sprintf("unable to set up Claim Indexer for `%s`", claim.FieldStatusConditionClaimed))
@@ -96,7 +106,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(errRunnerCast)
 				}
 
 				if !runner.IsReserved(*r) {
@@ -116,7 +126,7 @@ func SetupFieldIndexers(ctx context.Context, fieldIndexer client.FieldIndexer, s
 			func(o client.Object) []string {
 				r, ok := o.(*maykonfluxcidevv1alpha1.Runner)
 				if !ok {
-					panic("Runner Indexer: can not cast obj to runner")
+					panic(errRunnerCast)
 				}
 
 				if !runner.IsReserved(*r) {

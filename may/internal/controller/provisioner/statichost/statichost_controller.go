@@ -170,7 +170,7 @@ func (r *StaticHostReconciler) ensureHostIsDraining(
 }
 
 func (r *StaticHostReconciler) ensureHostIsDrained(ctx context.Context, rr maykonfluxcidevv1alpha1.RunnerList) error {
-	errs := []error{}
+	errs := make([]error, 0, len(rr.Items))
 	for _, obj := range rr.Items {
 		errs = append(errs, r.Delete(ctx, &obj))
 	}
