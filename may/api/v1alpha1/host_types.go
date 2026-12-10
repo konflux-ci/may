@@ -33,7 +33,7 @@ type HostCoreSpec struct {
 	Queue *RunnerQueue `json:"queue,omitempty"`
 
 	// +kubebuilder:default:=Pending
-	// +kubebuilder:validation:Enum:=Pending;Ready;Drain;Halted
+	// +kubebuilder:validation:Enum:=Pending;Ready;Drain
 	Status HostRequestedStatus `json:"status"`
 
 	RootKey corev1.LocalObjectReference `json:"rootKey"`
@@ -59,8 +59,7 @@ type HostRequestedStatus string
 const (
 	HostStatusPending HostRequestedStatus = "Pending"
 	HostStatusReady   HostRequestedStatus = "Ready"
-	HostStatusDrained HostRequestedStatus = "Drained"
-	// HostStatusHalted  HostRequestedStatus = "Halted"
+	HostStatusDrain   HostRequestedStatus = "Drain"
 )
 
 type HostActualState string
