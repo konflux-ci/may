@@ -36,7 +36,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	"github.com/konflux-ci/may/drivers/ibm/internal/controller"
+	"github.com/konflux-ci/may/drivers/ibm/internal/controller/ppc"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -178,18 +178,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.StaticHostReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "StaticHost")
-		os.Exit(1)
-	}
-	if err := (&controller.DynamicHostReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "DynamicHost")
+	if err := ppc.SetupWithManager(mgr, setupLog); err != nil {
+		setupLog.Error(err, "unable to setup ppc controllers")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
