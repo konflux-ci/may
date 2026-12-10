@@ -94,10 +94,8 @@ func (r *StaticHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return r.ensurePending(ctx, &h)
 	case maykonfluxcidevv1alpha1.HostStatusReady:
 		return r.ensureReady(ctx, &h)
-	case maykonfluxcidevv1alpha1.HostStatusDrained:
+	case maykonfluxcidevv1alpha1.HostStatusDrain:
 		panic("to be implemented")
-		// case mayprovkonfluxcidevv1alpha1.HostStatusHalted:
-		// 	panic("to be implemented")
 	}
 
 	return ctrl.Result{}, nil
