@@ -27,6 +27,8 @@ The Claimer checks that label in code, and the Pod webhook scopes itself to tena
 
 StaticHost and DynamicHost are the hosts that back Runners, and drivers own them. One Kueue `ClusterQueue` is created per Runner that sets `spec.queue`. In the demo, Tekton PipelineRuns reach MAY as Pods through tekton-kueue's CEL mapping of the `build-platforms` param.
 
+Placement is not uniform: Claims (and the workload Secret the Binder writes to) live in the Pod's tenant namespace. Autoscalers are preconfigured inputs a cluster operator installs in `WATCH_NAMESPACE` — the provisioner never creates them — and DynamicHosts are created there for matching pending Claims; their Runners live there too, next to the host. Static Runners are created in the StaticHost's namespace. The scheduler and the claim finalizer list reserved/free Runners in `WATCH_NAMESPACE`; pending Claims are listed cluster-wide (`NamespaceAll`).
+
 ## Modules and Entry Points
 
 | Module | Entry point | Role | Status (2026-11-25) |
@@ -38,7 +40,7 @@ StaticHost and DynamicHost are the hosts that back Runners, and drivers own them
 
 Each module has its own `go.mod`, `Makefile`, `AGENTS.md`, and `Dockerfile`; there is no root `Makefile` and no `go.work` in the repository. Each module's `go.mod` is the source of truth for its Go version.
 
-The core binary reads `WATCH_NAMESPACE`. When the variable is empty, startup logs "missing required environment variable" and continues with an empty namespace. The Pod webhook is registered unless `ENABLE_WEBHOOKS` equals the string `false`.
+The core binary reads `WATCH_NAMESPACE`, a capacity-namespace scoping: it reaches the scheduler, claim controller, and DynamicHost provisioner for Runner/Autoscaler/DynamicHost lists and DynamicHost creation. Tenant-side resources are unaffected — pending Claims are scanned cluster-wide (`NamespaceAll`), and Claims themselves live in tenant namespaces. The garbage collector is constructed with the value but never reads it. When the variable is empty, startup logs "missing required environment variable" and continues; the lists lose their namespace filter (become cluster-wide) and created DynamicHosts land without a namespace — the create fails the `apiserver` fast-path reject rather than persisting an unnamespaced object. The Pod webhook is registered unless `ENABLE_WEBHOOKS` equals the string `false`.
 
 ## Package Layout
 
@@ -74,7 +76,7 @@ The Pod annotation key is `kueue.konflux-ci.dev/requests-<flavor>`. A Runner mat
 | `RunnerHookNameLabel` | `may.konflux-ci.dev/hook` | Hook Pods. | `may/pkg/constants/constants.go` → `RunnerHookNameLabel`; `may/internal/controller/provisioner/runner/runner_controller.go` → `runNextHookPod` |
 | `RunnerHookPhaseLabel` | `may.konflux-ci.dev/hook-phase` | Values `provisioning` and `cleanup`. | `may/pkg/constants/constants.go` → `RunnerHookPhaseLabel`; `may/internal/controller/provisioner/constants/constants.go` → `RunnerHookPhaseLabelProvisioningValue`, `RunnerHookPhaseLabelCleanupValue` |
 | `RunnerUIDLabel` | `may.konflux-ci.dev/runner-uid` | Hook Pods. Set to the Runner UID. | `may/pkg/constants/constants.go` → `RunnerUIDLabel`; `may/internal/controller/provisioner/runner/runner_controller.go` → `runNextHookPod` |
-| `RunnerUserLabel` | `may.konflux-ci.dev/runner-user` | Hook Pods receive it set to the Runner UID. The Binder reads it from the Runner's labels to build `user-dir`, so the Runner itself must carry it. | `may/pkg/constants/constants.go` → `RunnerUserLabel`; `may/internal/controller/provisioner/runner/runner_controller.go` → `runNextHookPod`; `may/internal/controller/binder/runnerbinder_controller.go` → `Reconcile` |
+| `RunnerUserLabel` | `may.konflux-ci.dev/runner-user` | Hook Pods receive it set to the Runner UID. The Binder reads it from the Runner's labels to build `user-dir`, but the host controllers never set it on the Runner itself, so `user-dir` renders as `/home/` today; see konflux-ci/may#260. | `may/pkg/constants/constants.go` → `RunnerUserLabel`; `may/internal/controller/provisioner/runner/runner_controller.go` → `runNextHookPod` (sets it on hook Pods only); `may/internal/controller/binder/runnerbinder_controller.go` → `Reconcile` |
 | `HostLabel` | `may.konflux-ci.dev/host` | Runner → owning host. | `may/pkg/constants/label.go` → `HostLabel`; `may/internal/controller/provisioner/statichost/statichost_controller.go` → `ensureHostRunnersExists`; `may/internal/controller/provisioner/dynamichost/dynamichost_controller.go` → `ensureRunnerExists` |
 | `MayPodSchedulingGate` | `may.konflux-ci.dev/scheduling` | Webhook adds. Gater removes. | `may/pkg/constants/pod.go` → `MayPodSchedulingGate`; `may/internal/webhook/v1/pod_webhook.go` → `Default`; `may/internal/controller/gater/gater_controller.go` → `ensurePodCanBeScheduled` |
 | `ClaimControllerFinalizer` | `may.konflux-ci.dev/reservation-controller` | Claim and reserved Runner. | `may/pkg/constants/constants.go` → `ClaimControllerFinalizer`; `may/internal/controller/scheduler/claim_controller.go` → `Reconcile`; `may/pkg/scheduler/scheduler.go` → `setInUseBy` |
@@ -86,7 +88,7 @@ The Pod annotation key is `kueue.konflux-ci.dev/requests-<flavor>`. A Runner mat
 
 ### Status semantics
 
-`spec.status` is the requested `HostRequestedStatus`; the CRD enum is `Pending;Ready;Drain;Halted`. `status.state` is the observed `HostActualState`; its values are `Pending`, `Ready`, `Draining`, and `Drained`. `Drain` and `Halted` are accepted by the API but implemented by no current driver.
+`spec.status` is the requested `HostRequestedStatus`; the CRD enum is `Pending;Ready;Drain;Halted`. `status.state` is the observed `HostActualState`; its values are `Pending`, `Ready`, `Draining`, and `Drained`. The enum and the requested-status Go constants disagree: no requested-status constant matches `Drain` (the only drain-named requested-status constant is `HostStatusDrained = "Drained"`, which the enum rejects), so a `spec.status: Drain` host matches no driver case and is silently ignored. Drain diagnostics differ by driver: the incluster `DynamicHostReconciler` logs `requested status not implemented` with the requested value, while the `StaticHostReconciler` has no default log. The observed-state constants (`HostActualStateDraining`, `HostActualStateDrained`) are fine — only `HostRequestedStatus` is enum-mismatched. `Halted` is unimplemented on both sides. See konflux-ci/may#261.
 
 On a Runner, the reason `Stopped` is read by the host controllers but never set: the generic `SetNotReady` has no caller, and the specific setters use other reasons, so `status.runners.stopped` stays `0` unless a Runner's `Ready` condition is written out of band. On a Claim, the reason `Unclaimable` is declared and read by `IsUnclaimable`, but no controller sets it today.
 
@@ -98,7 +100,7 @@ Fields that must not change after creation carry:
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable"
 ```
 
-Examples include `HostCoreSpec.queue`, `Runner.spec.queue`, and `Runner.spec.inUseBy`. For labels that must not change, use a `ValidatingAdmissionPolicy`; CRD field validation cannot make a label immutable.
+Examples include `HostCoreSpec.queue`, `Runner.spec.queue`, `Runner.spec.inUseBy`. For optional `omitempty` fields such as `Runner.spec.inUseBy`, a field-level `self == oldSelf` rule only forbids changing a present value; it does not by itself forbid `foo: {}` → `foo` absent unless you add a presence rule, e.g. `!has(oldSelf.foo) || has(self.foo)` at the parent scope. If presence counts as part of immutability, use that companion rule. For labels that must not change, use a `ValidatingAdmissionPolicy`; CRD field validation cannot make a label immutable.
 
 ## Reconciler Map
 
@@ -134,9 +136,9 @@ Enforce resource invariants at admission, not by deleting or repairing invalid r
 1. For static hosts, drivers prepare host infrastructure and set `status.state=Ready`; the core creates Runners, and the Provisioner runs provisioning hooks and marks them `Ready`, creating the `ClusterQueue` when requested.
 2. A tenant Pod with a flavor annotation is gated by the webhook.
 3. The Claimer creates a Claim; the scheduler reserves a `Ready` Runner whose resources include the flavor.
-4. The Binder writes the workload Secret with OTP credentials, and the Gater removes the scheduling gate.
-5. When the Pod finishes, the Claim and its Runner are deleted after cleanup hooks run.
-6. For a pending Claim with a matching `DynamicHostAutoscaler`, MAY provisions a DynamicHost and one Runner instead of reusing an existing Runner, then garbage-collects the host once drained.
+4. The Binder (triggered by the reserved Runner) writes the workload Secret with OTP credentials; independently, the Gater removes the scheduling gate once the Claim is `Claimed`. The Gater checks only the Claim condition, never the Secret, so a Pod can become schedulable before its credentials exist; admission or Pod-level readiness must not assume the Secret is present.
+5. When the Pod finishes, the Claim is deleted only if it is `Claimed` when being checked against that Pod (`deleteIfNeeded`). A still-`Pending` Claim for a Pod that reached `Failed`/`Succeeded` is not deleted: the Pod watch enqueues the Claim, and `Reconcile` returns to the scheduling path (`IsPending` → `ensureReserved`) rather than the deletion path, so a pending Claim remains until it is scheduled or manually cleaned up. A dynamic host's Runner is deleted together with the Claim and the host is garbage-collected once drained. On a StaticHost a `Ready` host recreates its runners to match the requested instance count, so the runner is recycled, not permanently removed.
+6. A pending Claim with a matching `DynamicHostAutoscaler` also gets a DynamicHost and one Runner created by the provisioner. This is additive, not exclusive: the scheduler still reserves a free Runner for a pending Claim when one exists, and the provisioner only refuses to create a second DynamicHost for the same Claim name. The host is garbage-collected once drained.
 
 Executable examples live in `may/test/e2e/full_flow_test.go`, `may/test/e2e/dynamichost_test.go`, and `may/test/e2e/dynamichostautoscaler_test.go`.
 
@@ -144,7 +146,7 @@ Executable examples live in `may/test/e2e/full_flow_test.go`, `may/test/e2e/dyna
 
 A driver owns `StaticHost` and `DynamicHost` reconciliation and writes `status.state`; the core creates and deletes Runners. The core waits while `status.state` is nil or `Pending`. A driver sets `status.state=Ready` once its host resources exist; the incluster driver treats resource creation as acceptance and does not probe runner availability, while a production driver should probe acceptance before setting Ready.
 
-A driver adds its own finalizer and removes it after its resources are gone, while the core's `may.konflux-ci.dev/host-controller` finalizer is separate and independently managed. Requested state is `spec.status`; observed state is `status.state`. The core reacts to observed `Draining` and `Drained` on StaticHosts.
+A driver adds its own finalizer and removes it after its resources are gone, while the core's `may.konflux-ci.dev/host-controller` finalizer is separate and independently managed. Requested state is `spec.status`; observed state is `status.state`. On StaticHosts the core reacts to observed `Draining` and `Drained` (deletes unused Runners, moves to `Drained` when none remain). On DynamicHosts the core is the writer: it sets `Draining` when the Runner is marked for deletion, `Drained` when the Runner is gone, and the garbage collector deletes `Drained` hosts.
 
 `drivers/incluster` is the reference implementation for demo and development only. It creates one Secret, Pod, and Service per host and reaches runners over SSH.
 
@@ -155,7 +157,7 @@ A driver watches only the hosts it owns. Give each driver a stable label and fin
 - Label: `may.konflux-ci.dev/driver: <name>`
 - Finalizer: `drivers.may.konflux-ci.dev/<name>`
 
-Use the label in the manager cache and watch selector so multiple drivers can coexist. Construct reconcilers with `NewStaticHostReconciler` and `NewDynamicHostReconciler` so `cmd/main.go` stays declarative. Initialize `status.state=Pending` when the driver first accepts a host.
+Use the label in the manager cache and watch selector so multiple drivers can coexist. Keep the driver label fixed for the lifetime of a host — if it changes after the driver adds its finalizer, the label-filtered cache no longer returns the host to finish cleanup. Initialize `status.state=Pending` when the driver first accepts a host.
 
 To add a new driver, copy `drivers/incluster` as the starting point, then:
 1. Create a new module under `drivers/<name>/` with its own `go.mod`, `Makefile`, `Dockerfile`, and `AGENTS.md`.
@@ -169,9 +171,9 @@ To add a new driver, copy `drivers/incluster` as the starting point, then:
 
 ## Cloud Driver Design
 
-- Make cloud resources discoverable and deletable by tag. For AWS, tag EC2 instances `MultiPlatformManaged=true` at creation and scope IAM terminate permissions to that tag; a driver must not have delete rights over arbitrary instances.
-- Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API.
-- Return typed errors for conditions reconcilers must branch on: instance not found, instance not running, and SSH probe failed. Branch with `errors.Is` or `errors.As`, never by matching error strings.
+- Make cloud resources discoverable and deletable by tag. For AWS, tag EC2 instances `MultiPlatformManaged=true` at creation and scope IAM terminate permissions to that tag; a driver must not have delete rights over arbitrary instances. (The AWS EC2 client already tags instances this way.)
+- Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API. **Target contract, not yet met by the AWS client** (`buildRunInstancesInput` sets no `ClientToken`).
+- Return typed errors for conditions reconcilers must branch on: instance not found, instance not running, and SSH probe failed. Branch with `errors.Is` or `errors.As`, never by matching error strings. **Target contract, not yet met by the AWS client** ("not found"/"not running" are formatted strings, no SSH probe exists).
 - CI workflows that create cloud resources must terminate leftovers in an `always()` cleanup step.
 
 ## Testing Is Required
@@ -197,7 +199,7 @@ If a test cannot run, say so explicitly and state what remains unverified. Do no
 ## Metrics
 
 - Namespace: `may`.
-- Subsystem: singular resource name (`runner`, `claim`, `pod`).
+- Subsystem: singular resource name (`runner`, `claim`, `pod`). Known exception: the Pod webhook's `may_pods_gated` uses the plural `pods`; kept as-is to avoid breaking consumers.
 - Name: past-tense verb or state (`created`, `matched`, `cleaning_failed`); full name `may_runner_cleaning_failed`.
 - Qualify with the owning resource when two controllers could emit the same concept: `may_host_runners_deleted` vs `may_runner_deleted`.
 - The Go variable name matches the metric name in camelCase: `may_host_runners_created` → `runnersCreated`; `may_runner_initialized` → `runnerInitialized`.
@@ -212,7 +214,7 @@ If a test cannot run, say so explicitly and state what remains unverified. Do no
 | Core owns Runners. Drivers own Hosts.                              | `may/internal/controller/provisioner/statichost/statichost_controller.go` → `Reconcile` waits on `status.state`                                  |
 | Flavor matches a Runner resource key, not a field.                 | `may/pkg/scheduler/scheduler.go` → `findBestRunner`                                                                                   |
 | Gate is added by the webhook and removed by a separate controller. | `may/internal/webhook/v1/pod_webhook.go` → `Default`; `may/internal/controller/gater/gater_controller.go` → `ensurePodCanBeScheduled` |
-| One ClusterQueue per Runner. Borrowing is disabled.                | `may/internal/controller/provisioner/runner/runner_controller.go` → `ensureClusterQueue` sets `BorrowingLimit` to zero                |
+| One ClusterQueue per Runner. Borrowing is disabled. `ClusterQueue` is cluster-scoped and keyed by Runner name, so Runner names must be unique cluster-wide (or use distinct cohorts); `ensureClusterQueue` updates and `finalize` deletes by name, so name collisions corrupt or delete the wrong queue. | `may/internal/controller/provisioner/runner/runner_controller.go` → `ensureClusterQueue` sets `BorrowingLimit` to zero; `finalize` deletes by `u.Name` only |
 | Hooks run as Pods. `CleaningFailed` Runners are retained.          | `may/internal/controller/provisioner/runner/runner_controller.go` → `runNextHookPod`, `finalize` returns early on `CleaningFailed`    |
 | Credentials are handed over as an OTP, not a mounted key.          | `may/internal/controller/binder/runnerbinder_controller.go` → `Reconcile` POSTs to `/store-key`                                       |
 | Each component is its own Go module.                               | `may/go.mod`, `drivers/aws/go.mod`, `drivers/ibm/go.mod`, `drivers/incluster/go.mod`                                                  |
@@ -232,11 +234,11 @@ For CI-only failures, use `skills/ci-troubleshooting.md` instead of the followin
 | Runner `CleaningFailed` and never deleted. | A cleanup hook failed. `finalize` returns early and keeps the finalizer, by design. | `may/internal/controller/provisioner/runner/runner_controller.go` → `finalize` |
 | Runner ignored by the Provisioner. | `may.konflux-ci.dev/runner-type` is missing or outside `{static, dynamic}`. | `may/internal/controller/provisioner/runner/runner_controller.go` → `SetupWithManager` predicate |
 | Host `status.state` nil or `Pending`, and no Runners appear. | The driver has not marked the host Ready. | Driver `StaticHostReconciler` / `DynamicHostReconciler` |
-| Host stays `Ready` after `spec.status: Drain`. | The incluster driver has no `Drain` case. Drain is not wired end to end. | `drivers/incluster/internal/controller/statichost_controller.go` → `Reconcile` |
+| Host stays `Ready` after `spec.status: Drain`. | `spec.status: Drain` matches no Go constant, so the driver's switch falls through silently. See konflux-ci/may#261. | `drivers/incluster/internal/controller/statichost_controller.go` → `Reconcile` |
 | No ClusterQueue for a Ready Runner. | The Runner has no `spec.queue`. | `may/internal/controller/provisioner/runner/runner_controller.go` → `ensureClusterQueueExists` |
 | Workload Secret never created. | The OTP server is unreachable, or `otp-tls-secrets` / the Runner Secret is missing. | `may/internal/controller/binder/runnerbinder_controller.go` → `Reconcile` |
 | Pod schedules with no gate and no Claim. | The flavor is excluded (`localhost`, `local`, `linux-x86-64`), the namespace is not a tenant, or the Pod webhook is disabled (`ENABLE_WEBHOOKS=false`). | `may/pkg/pod/excluded.go`; `may/config/webhook/manifests_patch.yaml`; `may/cmd/main.go` → `main` |
-| Controller lists cluster-wide or finds nothing. | `WATCH_NAMESPACE` is unset. Startup logs the error and continues with an empty namespace. | `may/cmd/main.go` → `main` |
+| Runner/Autoscaler/DynamicHost behavior odd, or DynamicHost created without a namespace. | `WATCH_NAMESPACE` is unset; those lists lose their namespace filter and created DynamicHosts land without a namespace. | `may/cmd/main.go` → `main`; `may/pkg/scheduler/scheduler.go` → `listFreeRunners`; `may/internal/controller/provisioner/dynamichost/dynamichost_provisioner.go` → `retrieveData` |
 | `git status` is dirty after `make test`. | The target regenerated CRD, RBAC, or deepcopy files because the committed output did not match the generated result. | `may/Makefile` → `test`; review and commit the regenerated files |
 | `controller-gen` fails with `directory prefix . does not contain modules listed in go.work`. | A parent workspace `go.work` does not include this module. | Prefix the command with `GOWORK=off` |
 

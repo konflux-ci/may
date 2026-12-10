@@ -95,7 +95,7 @@ func (r *RunnerReconciler) finalize(ctx context.Context, u maykonfluxcidevv1alph
 
 - After an API write (`Update`, `Status().Update`), return early. The write triggers another reconcile; continuing in the same cycle risks acting on a stale object.
 - Check pointers before dereferencing them. `Spec.InUseBy`, `Spec.Hooks`, and condition slices are commonly nil.
-- Treat `NotFound` on `Get` as a no-op with `client.IgnoreNotFound` or `apierrors.IsNotFound`. Do not treat a missing object as a failure.
+- Treat `NotFound` on `Get` of the reconcile target as a no-op with `client.IgnoreNotFound` or `apierrors.IsNotFound`; the object may have been deleted. For required dependencies the reconcile cannot succeed without — Secrets, ConfigMaps, a runner's Secret — surface the error (or requeue with a bounded backoff); the target write will never happen otherwise, and the caller needs to know.
 
 ## Error Handling
 
@@ -132,7 +132,7 @@ Reconcile loops run frequently under load — these patterns matter.
 | **Pointer receivers for large structs** | `RunnerReconciler` methods use pointer receivers to avoid copying. |
 | **Respect `ctx.Done()`** | Check context cancellation in long-running cloud provider calls. |
 | **Prevent goroutine leaks** | Always pair goroutines with context or done-channel cleanup. |
-| **Bounded retries** | Never retry indefinitely. Use `RequeueAfter` with backoff or a max-attempt cap. |
+| **Bounded retries, correctly scoped** | Bound *operation-level* retries (API calls, dialing) with backoff or `context.Context` cancellation. For *reconciliation-level* retries of "wait for dependency" states, requeue idempotently (`RequeueAfter`) rather than failing permanently; no attempt cap on requeues — recovery happens by reported condition or next event, not by exhaustion. |
 
 ## Quick Reference
 
@@ -164,7 +164,7 @@ Before submitting code, verify:
 - [ ] Functions each have a single, clear responsibility
 - [ ] Guard clauses used instead of deep nesting
 - [ ] API writes return early instead of continuing the same reconcile
-- [ ] Pointers nil-checked before access; `NotFound` handled as a no-op
+- [ ] `NotFound` on the reconciler's target object handled as a no-op; `NotFound` on a required dependency surfaces the error (or a bounded requeue), never silently swallowed
 - [ ] Errors returned or wrapped; no silent suppression
 - [ ] `%w` used; sentinel/typed errors checked with `errors.Is`/`errors.As`
 - [ ] Independent errors aggregated with `errors.Join`
@@ -173,7 +173,7 @@ Before submitting code, verify:
 - [ ] Manual loops replaced with `slices`/`maps` helpers
 - [ ] Slices/maps pre-allocated when capacity is known
 - [ ] Context cancellation respected in cloud/network calls
-- [ ] Retry loops are bounded (max attempts or `RequeueAfter`)
+- [ ] Retries: operation-level bounded (backoff/context); reconcile-level requeues are idempotent (no hard attempt cap — recovery via event or condition)
 - [ ] No commented-out code
 - [ ] Existing tests updated and new behavior covered by new tests
 - [ ] No references to specific Jira tasks in comments that are not `TODO`

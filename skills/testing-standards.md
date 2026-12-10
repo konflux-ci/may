@@ -157,7 +157,9 @@ isn't flexible enough. Never duplicate setup across `It()` blocks.
 ```go
 BeforeEach(func(ctx SpecContext) {
     reconciler = &ClaimerController{Client: k8sClient, Scheme: k8sClient.Scheme()}
-    tenantNS = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "tenant-"}}
+    tenantNS = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "tenant-", Labels: map[string]string{
+        constants.TenantNamespaceLabelKey: constants.TenantNamespaceLabelValue,
+    }}}
     Expect(k8sClient.Create(ctx, tenantNS)).Should(Succeed())
 })
 ```
@@ -166,9 +168,9 @@ BeforeEach(func(ctx SpecContext) {
 
 | Pitfall | What Happens | Prevention |
 |---------|-------------|------------|
-| Nil interface comparison | `var e error; e == nil` is true, but an interface holding a nil pointer is not nil | Compare concrete types or use `Expect().Should(BeNil())` |
+| Nil interface comparison | `var e error; e == nil` is true, but an interface holding a nil pointer is not nil | Don't return typed nils (`(*MyErr)(nil)`); constructors should return untyped `nil`. Be explicit: `BeNil()`/`Succeed()` pass on a typed-nil pointer inside the interface (Gomega's `isNil` uses reflection), hiding the bug; the test should fail at the constructor |
 | Nil map write | `var m map[string]string; m["k"] = "v"` panics | Initialize with `make()` or a literal |
-| Closed channel send | `close(ch); ch <- v` panics | Guard sends with select or sync |
+| Closed channel send | `close(ch); ch <- v` panics, and a racing send can still be selected by a non-blocking `select` when `close` runs concurrently | Synchronize senders before `close` (a `WaitGroup`-style barrier or a closing signal); `select` with backoff only works if the close cannot run concurrently — it does not deduplicate a racing send |
 | JSON unknown fields | `json.Unmarshal` silently ignores unknown keys | Use `DisallowUnknownFields()` when strictness matters |
 | Race conditions | Concurrent map/slice access passes locally, fails under `-race` | Enable `-race` manually for concurrency changes; `make test` does not |
 | Unsafe type assertion | `v := i.(MyType)` panics if wrong | Use `v, ok := i.(MyType)` |
@@ -197,4 +199,5 @@ stabilizes; they are the evidence that the pitfall stays fixed.
 - **Helpers and mocks**: Reusable test utilities live next to the package. E2E helpers live in `may/test/e2e/utils_test.go`.
 - **Controller tests**: Use the package's `*suite_test.go` and envtest for reconciliation behavior that needs an API server. Full cluster flows live in `may/test/e2e/`.
 - **Coverage**: The module's `make test` writes `cover.out`. New behavior needs a spec; changed behavior needs its existing specs updated. Do not remove regression tests to make a change pass.
+- **End-to-end isolation**: Run `test-e2e`, `test-e2e-smoke`, and `test-e2e-aws` only against a disposable, single-use Kind cluster pointed at by an isolated kubeconfig (`export KUBECONFIG=<fresh-file>` or `kind create cluster --kubeconfig …`), never the operator's active context — `setup-test-e2e` reuses a same-named cluster (substring match) and `cleanup-test-e2e` unconditionally deletes it after a green run; the AWS e2e target wraps its test run with `||` and likewise deletes afterwards. If cluster creation succeeds but a prerequisite (`generate`/`vet-e2e`/…) fails, Make never enters the recipe, and the disposable cluster is left running — delete it manually (`kind delete cluster --name <name>`).
 - **Run tests**: `make -C may test` for the core module and `make -C drivers/<name> test` for a driver. Use `make -C may test-e2e` or `make -C drivers/<name> test-e2e` for cluster behavior; AWS uses `make -C drivers/aws test-e2e-aws`.
