@@ -17727,13 +17727,13 @@ spec:
                 type: string
               runners:
                 properties:
+                  notReady:
+                    type: integer
                   ready:
                     type: integer
-                  stopped:
-                    type: integer
                 required:
+                - notReady
                 - ready
-                - stopped
                 type: object
               state:
                 type: string

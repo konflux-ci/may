@@ -140,15 +140,11 @@ func (r *RunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		// Nothing to do, just wait to be reserved
 		return ctrl.Result{}, nil
 
-	case runner.IsStopped(u):
+	default:
 		// if Queue was requested, ensure the ClusterQueue is stopped
 		if u.Spec.Queue != nil {
 			return ctrl.Result{}, r.ensureClusterQueueIsStopped(ctx, u)
 		}
-		return ctrl.Result{}, nil
-
-	default:
-		l.Info("unexpected status", "status", u.Status)
 		return ctrl.Result{}, nil
 	}
 }
