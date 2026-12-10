@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
+	"github.com/konflux-ci/may/pkg/constants"
 	runner "github.com/konflux-ci/may/pkg/runner"
 )
 
@@ -104,6 +105,26 @@ var _ = Describe("DynamicHost Controller", func() {
 			Expect(err).NotTo(HaveOccurred())
 			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
 			// Example: If you expect a certain status condition after reconciliation, verify it here.
+		})
+
+		It("should set RunnerUserLabel on the created runner", func() {
+			By("Reconciling to add finalizer")
+			Expect(_reconcile(ctx, typeNamespacedName)).NotTo(HaveOccurred())
+
+			By("Setting the DynamicHost state to Ready")
+			dynamicHost := &maykonfluxcidevv1alpha1.DynamicHost{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, dynamicHost)).NotTo(HaveOccurred())
+			dynamicHost.Status.State = new(maykonfluxcidevv1alpha1.HostActualStateReady)
+			Expect(k8sClient.Status().Update(ctx, dynamicHost)).NotTo(HaveOccurred())
+
+			By("Reconciling to create the runner")
+			Expect(_reconcile(ctx, typeNamespacedName)).NotTo(HaveOccurred())
+
+			By("Asserting the runner has RunnerUserLabel set to its UID")
+			r := &maykonfluxcidevv1alpha1.Runner{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, r)).NotTo(HaveOccurred())
+			Expect(r.Labels).To(HaveKeyWithValue(
+				constants.RunnerUserLabel, string(r.UID)))
 		})
 
 		It("should allocate a Runner", func() {

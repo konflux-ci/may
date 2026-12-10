@@ -212,6 +212,7 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 			maps.Copy(u.Labels, h.GetLabels())
 			u.Labels[constants.HostLabel] = h.Name
 			u.Labels[constants.RunnerTypeLabel] = provisionerconstants.RunnerTypeDynamic
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
 			u.Spec.Resources = h.Spec.Runner.Resources
 			u.Spec.Flavor = h.Spec.Flavor
 			u.Spec.Queue = h.Spec.Queue
@@ -220,7 +221,12 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 				return err
 			}
 
-			return r.Create(ctx, &u)
+			if err := r.Create(ctx, &u); err != nil {
+				return err
+			}
+			// UID is now assigned by the API server; set the runner-user label
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
+			return r.Update(ctx, &u)
 		}
 
 		return err

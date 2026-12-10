@@ -279,6 +279,7 @@ func (r *StaticHostReconciler) ensureHostRunnersExists(ctx context.Context, h *m
 			u.Labels[constants.HostLabel] = h.Name
 			u.Labels[constants.RunnerIdLabel] = fmt.Sprintf("%v", i)
 			u.Labels[constants.RunnerTypeLabel] = provisionerconstants.RunnerTypeStatic
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
 			u.Spec.Resources = h.Spec.Runners.Resources
 			u.Spec.Flavor = h.Spec.Flavor
 			u.Spec.Queue = h.Spec.Queue
