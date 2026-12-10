@@ -212,7 +212,6 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 			maps.Copy(u.Labels, h.GetLabels())
 			u.Labels[constants.HostLabel] = h.Name
 			u.Labels[constants.RunnerTypeLabel] = provisionerconstants.RunnerTypeDynamic
-			u.Labels[constants.RunnerUserLabel] = string(u.UID)
 			u.Spec.Resources = h.Spec.Runner.Resources
 			u.Spec.Flavor = h.Spec.Flavor
 			u.Spec.Queue = h.Spec.Queue
@@ -230,6 +229,14 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 		}
 
 		return err
+	}
+
+	// Self-heal RunnerUserLabel if empty (e.g. prior Create succeeded but Update failed)
+	if u.Labels[constants.RunnerUserLabel] == "" {
+		u.Labels[constants.RunnerUserLabel] = string(u.UID)
+		if err := r.Update(ctx, &u); err != nil {
+			return err
+		}
 	}
 
 	// ensure runners' info are in status
