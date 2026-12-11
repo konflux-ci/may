@@ -17,39 +17,26 @@ limitations under the License.
 package controller
 
 import (
-	"context"
-
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
+	"github.com/konflux-ci/may/drivers/aws/internal/hostclient"
+	"github.com/konflux-ci/may/pkg/driver/generic"
 	"k8s.io/apimachinery/pkg/runtime"
-	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
-// StaticHostReconciler reconciles a StaticHost object
+// StaticHostReconciler reconciles AWS-labeled StaticHost objects.
 type StaticHostReconciler struct {
-	client.Client
-	Scheme *runtime.Scheme
+	generic.Reconciler
 }
 
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=statichosts,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=statichosts/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=statichosts/finalizers,verbs=update
 
-// Reconcile is part of the main kubernetes reconciliation loop which aims to
-// move the current state of the cluster closer to the desired state.
-func (r *StaticHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	_ = logf.FromContext(ctx)
-
-	// TODO(user): your logic here
-
-	return ctrl.Result{}, nil
-}
-
-// SetupWithManager sets up the controller with the Manager.
-func (r *StaticHostReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&maykonfluxcidevv1alpha1.StaticHost{}).
-		Named("statichost").
-		Complete(r)
+func NewStaticHostReconciler(cli client.Client, scheme *runtime.Scheme) StaticHostReconciler {
+	return StaticHostReconciler{
+		Reconciler: generic.NewGenericHostReconciler[*maykonfluxcidevv1alpha1.StaticHost](
+			cli, scheme, "statichost-aws", selector, hostclient.NewStatic, AWSDriverFinalizer,
+		),
+	}
 }

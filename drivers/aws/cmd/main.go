@@ -178,18 +178,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.StaticHostReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "StaticHost")
-		os.Exit(1)
-	}
-	if err := (&controller.DynamicHostReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "unable to create controller", "controller", "DynamicHost")
+	if err := controller.SetupWithManager(mgr, setupLog); err != nil {
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
