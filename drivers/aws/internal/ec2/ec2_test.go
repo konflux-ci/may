@@ -71,6 +71,8 @@ var validLaunchConfig = internalconfig.AWSConfiguration{
 	InstanceType: "m6a.large",
 }
 
+const testClientToken = "uid-test-token"
+
 var _ = Describe("validateAWSConfiguration", func() {
 	It("requires ami", func() {
 		Expect(validateAWSConfiguration(internalconfig.AWSConfiguration{InstanceType: "m6a.large"})).Should(MatchError(ContainSubstring(internalconfig.AnnotationAmi)))
@@ -185,7 +187,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, internalconfig.AWSConfiguration{})
+		_, err := client.LaunchInstance(ctx, internalconfig.AWSConfiguration{}, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring(internalconfig.AnnotationAmi)))
 		Expect(called).Should(BeFalse())
 	})
@@ -204,7 +206,7 @@ var _ = Describe("LaunchInstance", func() {
 			InstanceType:  validLaunchConfig.InstanceType,
 			SubnetId:      "subnet-0123456789abcdef0",
 			SecurityGroup: "my-sg",
-		})
+		}, testClientToken)
 		Expect(err).Should(MatchError(And(
 			ContainSubstring(internalconfig.AnnotationSecurityGroup),
 			ContainSubstring(internalconfig.AnnotationSubnetId),
@@ -227,7 +229,7 @@ var _ = Describe("LaunchInstance", func() {
 			SubnetId:        "subnet-0123456789abcdef0",
 			SecurityGroup:   "my-sg",
 			SecurityGroupId: "sg-0123456789abcdef0",
-		})
+		}, testClientToken)
 		Expect(err).Should(MatchError(And(
 			ContainSubstring(internalconfig.AnnotationSecurityGroup),
 			ContainSubstring(internalconfig.AnnotationSecurityGroupId),
@@ -240,15 +242,30 @@ var _ = Describe("LaunchInstance", func() {
 		client := newMockClient(&mockEC2API{
 			runInstances: func(_ context.Context, input *awsec2.RunInstancesInput, _ ...func(*awsec2.Options)) (*awsec2.RunInstancesOutput, error) {
 				Expect(aws.ToString(input.ImageId)).Should(Equal(validLaunchConfig.Ami))
+				Expect(aws.ToString(input.ClientToken)).Should(Equal(testClientToken))
 				return &awsec2.RunInstancesOutput{
 					Instances: []types.Instance{{InstanceId: aws.String(instanceID)}},
 				}, nil
 			},
 		})
 
-		gotInstanceID, err := client.LaunchInstance(ctx, validLaunchConfig)
+		gotInstanceID, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(gotInstanceID).Should(Equal(instanceID))
+	})
+
+	It("rejects an empty client token before calling the API", func(ctx context.Context) {
+		called := false
+		client := newMockClient(&mockEC2API{
+			runInstances: func(context.Context, *awsec2.RunInstancesInput, ...func(*awsec2.Options)) (*awsec2.RunInstancesOutput, error) {
+				called = true
+				return nil, nil
+			},
+		})
+
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, "")
+		Expect(err).Should(MatchError(ContainSubstring("missing client token")))
+		Expect(called).Should(BeFalse())
 	})
 
 	It("wraps RunInstances API errors", func(ctx context.Context) {
@@ -259,7 +276,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(And(
 			MatchError(expectedErr),
 			MatchError(ContainSubstring("RunInstances")),
@@ -273,7 +290,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring("no instance")))
 	})
 
@@ -286,7 +303,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring("no instance")))
 	})
 })
@@ -337,6 +354,7 @@ var _ = Describe("DescribeInstance", func() {
 
 		details, err := client.DescribeInstance(ctx, instanceID, false)
 		Expect(err).ShouldNot(HaveOccurred())
+		Expect(details.InstanceID).Should(Equal(instanceID))
 		Expect(details.State).Should(Equal(types.InstanceStateNameRunning))
 		Expect(details.Address).Should(Equal(address))
 	})
@@ -371,6 +389,7 @@ var _ = Describe("DescribeInstance", func() {
 
 		details, err := client.DescribeInstance(ctx, instanceID, false)
 		Expect(err).ShouldNot(HaveOccurred())
+		Expect(details.InstanceID).Should(Equal(instanceID))
 		Expect(details.State).Should(BeEmpty())
 	})
 
@@ -388,6 +407,65 @@ var _ = Describe("DescribeInstance", func() {
 			MatchError(expectedErr),
 			MatchError(ContainSubstring("DescribeInstances")),
 		))
+	})
+})
+
+var _ = Describe("DescribeInstanceByClientToken", func() {
+	It("returns the matching non-terminated instance", func(ctx context.Context) {
+		instanceID := "i-by-token"
+		address := "203.0.113.10"
+		client := newMockClient(&mockEC2API{
+			describeInstances: func(_ context.Context, input *awsec2.DescribeInstancesInput, _ ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
+				Expect(input.Filters).Should(HaveLen(1))
+				Expect(aws.ToString(input.Filters[0].Name)).Should(Equal("client-token"))
+				Expect(input.Filters[0].Values).Should(Equal([]string{testClientToken}))
+				return instanceOutput(instanceID, types.InstanceStateNameRunning, address), nil
+			},
+		})
+
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal(instanceID))
+		Expect(details.Address).Should(Equal(address))
+	})
+
+	It("returns not found when only a terminated instance matches", func(ctx context.Context) {
+		client := newMockClient(&mockEC2API{
+			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
+				return instanceOutput("i-terminated", types.InstanceStateNameTerminated, ""), nil
+			},
+		})
+
+		_, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeFalse())
+	})
+
+	It("returns not found when DescribeInstances is empty", func(ctx context.Context) {
+		client := newMockClient(&mockEC2API{
+			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
+				return &awsec2.DescribeInstancesOutput{}, nil
+			},
+		})
+
+		_, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeFalse())
+	})
+
+	It("rejects an empty client token before calling the API", func(ctx context.Context) {
+		called := false
+		client := newMockClient(&mockEC2API{
+			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
+				called = true
+				return nil, nil
+			},
+		})
+
+		_, _, err := client.DescribeInstanceByClientToken(ctx, "", false)
+		Expect(err).Should(MatchError(ContainSubstring("missing client token")))
+		Expect(called).Should(BeFalse())
 	})
 })
 
