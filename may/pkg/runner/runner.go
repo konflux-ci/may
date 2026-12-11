@@ -14,7 +14,6 @@ const (
 	ConditionReasonReady                string = "Ready"
 	ConditionReasonInitializing         string = "Initializing"
 	ConditionReasonCleaning             string = "Cleaning"
-	ConditionReasonStopped              string = "Stopped"
 	ConditionReasonInitializationFailed string = "InitializationFailed"
 	ConditionReasonCleaningFailed       string = "CleaningFailed"
 
@@ -52,10 +51,6 @@ func IsNotReadyWithReason(runner maykonfluxcidevv1alpha1.Runner, reason string) 
 
 func IsCleaning(runner maykonfluxcidevv1alpha1.Runner) bool {
 	return IsNotReadyWithReason(runner, ConditionReasonCleaning)
-}
-
-func IsStopped(runner maykonfluxcidevv1alpha1.Runner) bool {
-	return IsNotReadyWithReason(runner, ConditionReasonStopped)
 }
 
 func IsInitializing(runner maykonfluxcidevv1alpha1.Runner) bool {

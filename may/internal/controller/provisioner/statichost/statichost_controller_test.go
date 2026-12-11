@@ -256,6 +256,7 @@ var _ = Describe("Host Controller", func() {
 
 				By("Moving to the draining state")
 				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(host), host)).To(Succeed())
+				host.Status.Runners.NotReady = 1
 				host.Status.State = new(mayprovkonfluxcidevv1alpha1.HostActualStateDraining)
 				Expect(k8sClient.Status().Update(ctx, host)).To(Succeed())
 				Expect(host.Status.State).To(Equal(new(mayprovkonfluxcidevv1alpha1.HostActualStateDraining)))
@@ -270,6 +271,16 @@ var _ = Describe("Host Controller", func() {
 				By("Asserting all runners are deleted")
 				runners := fetchRunners(ctx, k8sClient, typeNamespacedName)
 				Expect(runners.Items).To(BeEmpty())
+
+				By("Reconciling the host again")
+				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
+					NamespacedName: typeNamespacedName,
+				})).Error().NotTo(HaveOccurred())
+
+				By("Checking if the host runners status was updated")
+				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(host), host)).To(Succeed())
+				Expect(host.Status.Runners.Ready).To(Equal(0))
+				Expect(host.Status.Runners.NotReady).To(Equal(0))
 
 				By("Reconciling the host again")
 				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
@@ -309,7 +320,7 @@ var _ = Describe("Host Controller", func() {
 					})).Error().NotTo(HaveOccurred())
 					Expect(k8sClient.Get(ctx, typeNamespacedName, host)).To(Succeed())
 					Expect(host.Status.Runners.Ready).To(Equal(0))
-					Expect(host.Status.Runners.Stopped).To(Equal(0))
+					Expect(host.Status.Runners.NotReady).To(Equal(1))
 
 					Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
 						NamespacedName: typeNamespacedName,
@@ -319,8 +330,8 @@ var _ = Describe("Host Controller", func() {
 				It("should reflect the status of the claimed runners", func(ctx context.Context) {
 					By("Asserting the status")
 					Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(host), host)).To(Succeed())
-					Expect(host.Status.Runners.Stopped).To(Equal(0)) // no stopped runners
-					Expect(host.Status.Runners.Ready).To(Equal(0))   // no ready runners
+					Expect(host.Status.Runners.NotReady).To(Equal(1)) // no notReady runners
+					Expect(host.Status.Runners.Ready).To(Equal(0))    // no ready runners
 				})
 
 				It("should not delete claimed runners", func(ctx context.Context) {
@@ -455,6 +466,7 @@ var _ = Describe("Host Controller", func() {
 			BeforeEach(func(ctx context.Context) {
 				By("Moving to the drained state")
 				host.Status.State = new(mayprovkonfluxcidevv1alpha1.HostActualStateDrained)
+				host.Status.Runners.NotReady = 1
 				Expect(k8sClient.Status().Update(ctx, host)).To(Succeed())
 			})
 

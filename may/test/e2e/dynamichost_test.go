@@ -125,7 +125,7 @@ func DynamicHostContexts() {
 				Eventually(func(g Gomega) {
 					h := getDynamicHost(g, namespace, dynamicHostName)
 					g.Expect(h.Status.Runners.Ready).To(Equal(1), "status.runners.ready should be 1")
-					g.Expect(h.Status.Runners.Stopped).To(Equal(0), "status.runners.stopped should be 0")
+					g.Expect(h.Status.Runners.NotReady).To(Equal(0), "status.runners.stopped should be 0")
 				}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 			})
 

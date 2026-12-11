@@ -85,5 +85,5 @@ type HostCommonStatus struct {
 type HostStatusRunners struct {
 	Ready int `json:"ready"`
 
-	Stopped int `json:"stopped"`
+	NotReady int `json:"notReady"`
 }
