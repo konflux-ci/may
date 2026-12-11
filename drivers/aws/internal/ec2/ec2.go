@@ -39,12 +39,18 @@ func NewClient(c *awsec2.Client) *Client {
 }
 
 // LaunchInstance starts a single EC2 instance from cfg and returns its instance ID.
-func (c *Client) LaunchInstance(ctx context.Context, cfg internalconfig.AWSConfiguration) (string, error) {
+// clientToken is passed to RunInstances as ClientToken so retries with the same
+// token do not create additional instances. It must be nonempty.
+func (c *Client) LaunchInstance(ctx context.Context, cfg internalconfig.AWSConfiguration, clientToken string) (string, error) {
 	if err := validateAWSConfiguration(cfg); err != nil {
 		return "", err
 	}
+	if clientToken == "" {
+		return "", fmt.Errorf("missing client token")
+	}
 
 	input := buildRunInstancesInput(cfg)
+	input.ClientToken = aws.String(clientToken)
 
 	out, err := c.api.RunInstances(ctx, input)
 	if err != nil {
@@ -60,8 +66,9 @@ func (c *Client) LaunchInstance(ctx context.Context, cfg internalconfig.AWSConfi
 
 // InstanceDetails holds EC2 instance fields used by the driver.
 type InstanceDetails struct {
-	State   types.InstanceStateName
-	Address string
+	InstanceID string
+	State      types.InstanceStateName
+	Address    string
 }
 
 // DescribeInstance returns driver-relevant details for instanceID.
@@ -78,17 +85,64 @@ func (c *Client) DescribeInstance(ctx context.Context, instanceID string, strict
 			if instance.InstanceId == nil || aws.ToString(instance.InstanceId) != instanceID {
 				continue
 			}
-			details := InstanceDetails{
-				Address: instanceSSHAddress(instance, strictPublicAddress),
-			}
-			if instance.State != nil {
-				details.State = instance.State.Name
-			}
-			return details, nil
+			return detailsFromInstance(instance, strictPublicAddress), nil
 		}
 	}
 
 	return InstanceDetails{}, fmt.Errorf("DescribeInstances: instance %q not found", instanceID)
+}
+
+// DescribeInstanceByClientToken looks up the instance launched with clientToken.
+// found is false when no non-terminated instance matches.
+func (c *Client) DescribeInstanceByClientToken(ctx context.Context, clientToken string, strictPublicAddress bool) (InstanceDetails, bool, error) {
+	if clientToken == "" {
+		return InstanceDetails{}, false, fmt.Errorf("missing client token")
+	}
+
+	out, err := c.api.DescribeInstances(ctx, &awsec2.DescribeInstancesInput{
+		Filters: []types.Filter{{
+			Name:   aws.String("client-token"),
+			Values: []string{clientToken},
+		}},
+	})
+	if err != nil {
+		return InstanceDetails{}, false, fmt.Errorf("DescribeInstances: %w", err)
+	}
+
+	instance, ok := firstActiveInstance(out)
+	if !ok {
+		return InstanceDetails{}, false, nil
+	}
+	return detailsFromInstance(instance, strictPublicAddress), true, nil
+}
+
+func detailsFromInstance(instance types.Instance, strictPublicAddress bool) InstanceDetails {
+	details := InstanceDetails{
+		InstanceID: aws.ToString(instance.InstanceId),
+		Address:    instanceSSHAddress(instance, strictPublicAddress),
+	}
+	if instance.State != nil {
+		details.State = instance.State.Name
+	}
+	return details
+}
+
+func firstActiveInstance(out *awsec2.DescribeInstancesOutput) (types.Instance, bool) {
+	if out == nil {
+		return types.Instance{}, false
+	}
+	for _, reservation := range out.Reservations {
+		for _, instance := range reservation.Instances {
+			if instance.InstanceId == nil {
+				continue
+			}
+			if instance.State != nil && instance.State.Name == types.InstanceStateNameTerminated {
+				continue
+			}
+			return instance, true
+		}
+	}
+	return types.Instance{}, false
 }
 
 func instanceSSHAddress(instance types.Instance, strictPublicAddress bool) string {
