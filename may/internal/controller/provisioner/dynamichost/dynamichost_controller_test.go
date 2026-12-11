@@ -127,6 +127,34 @@ var _ = Describe("DynamicHost Controller", func() {
 				constants.RunnerUserLabel, string(r.UID)))
 		})
 
+		It("should self-heal RunnerUserLabel on existing runner", func() {
+			By("Reconciling to add finalizer")
+			Expect(_reconcile(ctx, typeNamespacedName)).NotTo(HaveOccurred())
+
+			By("Setting the DynamicHost state to Ready")
+			dynamicHost := &maykonfluxcidevv1alpha1.DynamicHost{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, dynamicHost)).NotTo(HaveOccurred())
+			dynamicHost.Status.State = new(maykonfluxcidevv1alpha1.HostActualStateReady)
+			Expect(k8sClient.Status().Update(ctx, dynamicHost)).NotTo(HaveOccurred())
+
+			By("Reconciling to create the runner")
+			Expect(_reconcile(ctx, typeNamespacedName)).NotTo(HaveOccurred())
+
+			By("Clearing the RunnerUserLabel to simulate a failed Update after Create")
+			r := &maykonfluxcidevv1alpha1.Runner{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, r)).NotTo(HaveOccurred())
+			r.Labels[constants.RunnerUserLabel] = ""
+			Expect(k8sClient.Update(ctx, r)).NotTo(HaveOccurred())
+
+			By("Reconciling again to trigger self-healing")
+			Expect(_reconcile(ctx, typeNamespacedName)).NotTo(HaveOccurred())
+
+			By("Asserting the runner's RunnerUserLabel is healed to its UID")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, r)).NotTo(HaveOccurred())
+			Expect(r.Labels).To(HaveKeyWithValue(
+				constants.RunnerUserLabel, string(r.UID)))
+		})
+
 		It("should allocate a Runner", func() {
 			By(`Creating a Runner object when no Runner object already exists 
 				and the DynamicHost's status is Ready`)
