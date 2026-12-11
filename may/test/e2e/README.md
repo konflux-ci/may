@@ -91,7 +91,7 @@ StaticHost is reconciled only when `status.state` is set and not `Pending`; the 
 |------|-------------|
 | No Runners when status.state is unset | When `status.state` is unset, the controller does not create Runners; it waits for the driver to set state; see `statichost_test.go` |
 | No Runners when status.state is Pending | When `status.state` is `Pending`, the controller does not create Runners; it waits for the driver to set Ready; see `statichost_test.go` |
-| Runners created when state is Ready | For each index in `spec.runners.instances`, May creates a Runner named `{host}-{index}` with flavor, resources, queue, hooks from spec; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-id`, `may.konflux-ci.dev/runner-type=static`; ownerReference to StaticHost; see `statichost_test.go` |
+| Runners created when state is Ready | For each index in `spec.runners.instances`, May creates a Runner named `{host}-{index}` with flavor, resources, queue, hooks from spec; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-id`, `may.konflux-ci.dev/runner-type=static`, `may.konflux-ci.dev/runner-user`; ownerReference to StaticHost; see `statichost_test.go` |
 | Finalizer set when reconciled | When StaticHost is reconciled (e.g. state is Ready), May adds the host-controller finalizer; see `statichost_test.go` |
 | Status reflects Runner counts | `status.runners.ready` and `status.runners.stopped` are updated from owned Runners (Ready vs Stopped) |
 | Status reflects pipelines | `status.pipelines` is updated from owned Runners’ `tekton.dev/pipeline` labels (if any) |
@@ -107,7 +107,7 @@ DynamicHost is reconciled only when `status.state` is set and not `Pending`; the
 |------|-------------|
 | No Runner when status.state is unset | When `status.state` is unset, the controller does not create a Runner; it waits for the driver to set state; see `dynamichost_test.go` |
 | No Runner when status.state is Pending | When `status.state` is `Pending`, the controller does not create a Runner; it waits for the driver to set Ready; see `dynamichost_test.go` |
-| Creates Runner when state is Ready | When `status.state` is Ready, May creates a single Runner named like the DynamicHost with flavor, resources, queue, hooks from spec; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-type=static`; ownerReference to DynamicHost; see `dynamichost_test.go` |
+| Creates Runner when state is Ready | When `status.state` is Ready, May creates a single Runner named like the DynamicHost with flavor, resources, queue, hooks from spec; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-type=dynamic`, `may.konflux-ci.dev/runner-user`; ownerReference to DynamicHost; see `dynamichost_test.go` |
 | Sets finalizer when reconciled | When DynamicHost is reconciled (e.g. state is Ready), May adds the host-controller finalizer; see `dynamichost_test.go` |
 | Status reflects Runner counts | `status.runners.ready` and `status.runners.stopped` are updated from the owned Runner (Ready vs Stopped); see `dynamichost_test.go` |
 | Status reflects pipeline | `status.pipeline` is updated from the Runner’s `tekton.dev/pipeline` label (if any); see `dynamichost_test.go` |

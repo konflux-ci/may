@@ -174,6 +174,26 @@ var _ = Describe("Host Controller", func() {
 				})))
 			})
 
+			It("should set RunnerUserLabel on created runners", func(ctx context.Context) {
+				By("Reconciling the created resource")
+				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
+					NamespacedName: typeNamespacedName,
+				})).To(Equal(reconcile.Result{}))
+
+				By("Reconciling again so CreateOrPatch patches the UID-based label")
+				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
+					NamespacedName: typeNamespacedName,
+				})).To(Equal(reconcile.Result{}))
+
+				By("Asserting each runner has RunnerUserLabel set to its UID")
+				runners := fetchRunners(ctx, k8sClient, typeNamespacedName)
+				Expect(runners.Items).NotTo(BeEmpty())
+				for _, r := range runners.Items {
+					Expect(r.Labels).To(HaveKeyWithValue(
+						constants.RunnerUserLabel, string(r.UID)))
+				}
+			})
+
 			It("should ensure no runners have deletion timestamps set", func(ctx context.Context) {
 				By("Reconciling the created resource")
 				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{

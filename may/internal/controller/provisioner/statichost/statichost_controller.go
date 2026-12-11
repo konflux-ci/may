@@ -279,6 +279,10 @@ func (r *StaticHostReconciler) ensureHostRunnersExists(ctx context.Context, h *m
 			u.Labels[constants.HostLabel] = h.Name
 			u.Labels[constants.RunnerIdLabel] = fmt.Sprintf("%v", i)
 			u.Labels[constants.RunnerTypeLabel] = provisionerconstants.RunnerTypeStatic
+			// UID is empty on initial create; CreateOrPatch self-heals on the
+			// next reconciliation when the mutate function runs against the
+			// existing object whose UID has been assigned by the API server.
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
 			u.Spec.Resources = h.Spec.Runners.Resources
 			u.Spec.Flavor = h.Spec.Flavor
 			u.Spec.Queue = h.Spec.Queue

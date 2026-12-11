@@ -220,10 +220,23 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 				return err
 			}
 
-			return r.Create(ctx, &u)
+			if err := r.Create(ctx, &u); err != nil {
+				return err
+			}
+			// UID is now assigned by the API server; set the runner-user label
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
+			return r.Update(ctx, &u)
 		}
 
 		return err
+	}
+
+	// Self-heal RunnerUserLabel if empty (e.g. prior Create succeeded but Update failed)
+	if u.Labels[constants.RunnerUserLabel] == "" {
+		u.Labels[constants.RunnerUserLabel] = string(u.UID)
+		if err := r.Update(ctx, &u); err != nil {
+			return err
+		}
 	}
 
 	// ensure runners' info are in status
