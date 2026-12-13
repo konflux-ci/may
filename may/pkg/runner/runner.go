@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
+	"github.com/konflux-ci/may/pkg/constants"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -37,7 +38,7 @@ func StatusConditionReadyReason(runner maykonfluxcidevv1alpha1.Runner) string {
 	return c.Reason
 }
 
-func IsReadySet(runner maykonfluxcidevv1alpha1.Runner) bool {
+func IsReadyConditionSet(runner maykonfluxcidevv1alpha1.Runner) bool {
 	return apimeta.FindStatusCondition(runner.Status.Conditions, ConditionTypeReady) != nil
 }
 
@@ -133,11 +134,15 @@ func IsInUseBy(r maykonfluxcidevv1alpha1.Runner, c maykonfluxcidevv1alpha1.Claim
 }
 
 func SetInUseBy(runner *maykonfluxcidevv1alpha1.Runner, claim maykonfluxcidevv1alpha1.Claim) {
-	// propagate pipeline name label
-	if runner.Labels == nil {
-		runner.Labels = map[string]string{}
+	// mirror the Claim's pipeline name label: copy it when present, drop a stale one otherwise
+	if pipeline, ok := claim.Labels[constants.PipelineLabel]; ok {
+		if runner.Labels == nil {
+			runner.Labels = map[string]string{}
+		}
+		runner.Labels[constants.PipelineLabel] = pipeline
+	} else {
+		delete(runner.Labels, constants.PipelineLabel)
 	}
-	runner.Labels["tekton.dev/pipeline"] = claim.Labels["tekton.dev/pipeline"]
 
 	// set inUseBy
 	runner.Spec.InUseBy = &maykonfluxcidevv1alpha1.ClaimReference{

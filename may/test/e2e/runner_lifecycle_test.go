@@ -64,7 +64,7 @@ func RunnerLifecycleContexts() {
 			By("verifying Runner still has no Ready condition after a short period")
 			Consistently(func(g Gomega) {
 				r := getRunner(g, namespace, runnerName)
-				g.Expect(runner.IsReadySet(*r)).To(BeFalse(), "may must not set Ready on a Runner without runner-type label; may waits for driver")
+				g.Expect(runner.IsReadyConditionSet(*r)).To(BeFalse(), "may must not set Ready on a Runner without runner-type label; may waits for driver")
 			}).WithTimeout(20 * time.Second).WithPolling(2 * time.Second).Should(Succeed())
 		})
 
