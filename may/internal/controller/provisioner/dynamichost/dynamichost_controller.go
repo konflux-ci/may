@@ -135,21 +135,18 @@ func (r *DynamicHostReconciler) ensureRunnersInfoIsInStatus(ctx context.Context,
 
 func (r *DynamicHostReconciler) ensureReadyRunnersAreInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.DynamicHost, u maykonfluxcidevv1alpha1.Runner) (bool, error) {
 	ready := 0
-	stopped := 0
-	switch {
-	case runner.IsReady(u):
+	if runner.IsReady(u) {
 		ready++
-	case runner.IsStopped(u):
-		stopped++
 	}
+	notReady := 1 - ready
 
 	// check if already up to date
-	if ready == h.Status.Runners.Ready && stopped == h.Status.Runners.Stopped {
+	if ready == h.Status.Runners.Ready && notReady == h.Status.Runners.NotReady {
 		return false, nil
 	}
 
 	h.Status.Runners.Ready = ready
-	h.Status.Runners.Stopped = stopped
+	h.Status.Runners.NotReady = notReady
 	return true, r.Status().Update(ctx, &h)
 }
 

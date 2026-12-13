@@ -76,6 +76,18 @@ type DynamicHost struct {
 	Status DynamicHostStatus `json:"status,omitempty,omitzero"`
 }
 
+func (h *DynamicHost) GetHostCoreSpec() HostCoreSpec {
+	return h.Spec.HostCoreSpec
+}
+
+func (h *DynamicHost) GetHostCommonStatus() HostCommonStatus {
+	return h.Status.HostCommonStatus
+}
+
+func (h *DynamicHost) SetHostCommonStatus(s HostCommonStatus) {
+	h.Status.HostCommonStatus = s
+}
+
 // +kubebuilder:object:root=true
 
 // DynamicHostList contains a list of DynamicHost
