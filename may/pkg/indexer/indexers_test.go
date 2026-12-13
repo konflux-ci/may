@@ -30,7 +30,6 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 	"github.com/konflux-ci/may/pkg/claim"
 	"github.com/konflux-ci/may/pkg/runner"
-	unitutils "github.com/konflux-ci/may/test/unit-utils"
 )
 
 // These literals pin the error messages; production uses sentinel errors.
@@ -41,10 +40,10 @@ const (
 
 // SetupFieldIndexers verifies registration and extractor behavior for all field indexers.
 var _ = Describe("SetupFieldIndexers", func() {
-	var fieldIndexer *unitutils.RecordingFieldIndexer
+	var fieldIndexer *recordingFieldIndexer
 
 	BeforeEach(func() {
-		fieldIndexer = &unitutils.RecordingFieldIndexer{}
+		fieldIndexer = &recordingFieldIndexer{}
 	})
 
 	When("every indexer registers successfully", func() {
@@ -180,16 +179,16 @@ var _ = Describe("SetupFieldIndexers", func() {
 
 		BeforeEach(func() {
 			registrationErr = errors.New("indexer registration failed")
-			fieldIndexer.Err = registrationErr
+			fieldIndexer.err = registrationErr
 		})
 
 		DescribeTable("stops registering and returns the error",
 			func(failAt int) {
-				fieldIndexer.FailAt = failAt
+				fieldIndexer.failAt = failAt
 
 				Expect(SetupFieldIndexers(context.Background(), fieldIndexer, logr.Discard())).
 					Should(MatchError(registrationErr))
-				Expect(fieldIndexer.Registrations).Should(HaveLen(failAt))
+				Expect(fieldIndexer.registrations).Should(HaveLen(failAt))
 			},
 			Entry("first indexer", 1),
 			Entry("second indexer", 2),
@@ -241,7 +240,7 @@ func claimWithReason(reason string) *maykonfluxcidevv1alpha1.Claim {
 
 // expectIndexValues asserts that the extractor for field maps object to expected.
 func expectIndexValues(
-	fieldIndexer *unitutils.RecordingFieldIndexer,
+	fieldIndexer *recordingFieldIndexer,
 	field string,
 	object client.Object,
 	expected []string,
