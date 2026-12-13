@@ -81,7 +81,7 @@ Describe("findBestRunner", func() {
 Expect(claim.IsClaimed(*c)).Should(BeTrue())
 
 // (value, error) — must capture both, can't inline
-r, err := s.Schedule(ctx, c)
+r, err := s.Schedule(ctx, *c)
 Expect(err).ShouldNot(HaveOccurred())
 Expect(r).ShouldNot(BeNil())
 
@@ -168,7 +168,7 @@ BeforeEach(func(ctx SpecContext) {
 
 | Pitfall | What Happens | Prevention |
 |---------|-------------|------------|
-| Nil interface comparison | `var e error; e == nil` is true, but an interface holding a nil pointer is not nil | Don't return typed nils (`(*MyErr)(nil)`); constructors should return untyped `nil`. Be explicit: `BeNil()`/`Succeed()` pass on a typed-nil pointer inside the interface (Gomega's `isNil` uses reflection), hiding the bug; the test should fail at the constructor |
+| Nil interface comparison | `var e error; e == nil` is true, but an interface holding a nil pointer is not nil | Don't return typed nils from constructors. If a regression test is wanted, assert with `Expect(err == nil).To(BeTrue())` — unlike `BeNil()`/`Succeed()`, this does not invoke reflection on the error's inner pointer and fails on a typed-nil inside the interface; `Succeed()`/`HaveOccurred()` pass through such a typed-nil, so they cannot be used to catch it |
 | Nil map write | `var m map[string]string; m["k"] = "v"` panics | Initialize with `make()` or a literal |
 | Closed channel send | `close(ch); ch <- v` panics, and a racing send can still be selected by a non-blocking `select` when `close` runs concurrently | Synchronize senders before `close` (a `WaitGroup`-style barrier or a closing signal); `select` with backoff only works if the close cannot run concurrently — it does not deduplicate a racing send |
 | JSON unknown fields | `json.Unmarshal` silently ignores unknown keys | Use `DisallowUnknownFields()` when strictness matters |
@@ -185,7 +185,7 @@ stabilizes; they are the evidence that the pitfall stays fixed.
 | `When("the Claim is not pending", ...)` | `Context("when ...", ...)` in new tests |
 | `Expect(x).Should(Equal(y))` | `Expect(x).To(Equal(y))` in new tests |
 | `func(ctx SpecContext)` for cancellable nodes | `context.Background()` inside a timeout-capable spec |
-| `Eventually(...).WithContext(ctx)` | `Eventually(...)` without `ctx` when the node can time out |
+| `Eventually(...).WithContext(ctx).WithTimeout(t).Should(...)`, blocking callbacks also bounded with `context.WithTimeout` | `WithContext(ctx)` alone, or `WithTimeout` when the polled callback can block indefinitely on a network/API call — Gomega enforces its timeout only between callbacks; a callback that blocks in a Kubernetes or network call with no deadline (e.g. `SpecContext` without one) never returns, so the polling deadline never gets exercised. Give the blocking callback its own deadline; use `Consistently(...).WithTimeout(...)`, not bare context, when asserting stability |
 | Sentence-readable Describe/When/It | `It("test case 1", ...)` |
 | `DescribeTable` for repeated patterns | Copy-paste `It` blocks with one param changed |
 | `BeforeEach` for shared setup | Same 5-line setup in every `It` |
@@ -199,5 +199,5 @@ stabilizes; they are the evidence that the pitfall stays fixed.
 - **Helpers and mocks**: Reusable test utilities live next to the package. E2E helpers live in `may/test/e2e/utils_test.go`.
 - **Controller tests**: Use the package's `*suite_test.go` and envtest for reconciliation behavior that needs an API server. Full cluster flows live in `may/test/e2e/`.
 - **Coverage**: The module's `make test` writes `cover.out`. New behavior needs a spec; changed behavior needs its existing specs updated. Do not remove regression tests to make a change pass.
-- **End-to-end isolation**: Run `test-e2e`, `test-e2e-smoke`, and `test-e2e-aws` only against a disposable, single-use Kind cluster pointed at by an isolated kubeconfig (`export KUBECONFIG=<fresh-file>` or `kind create cluster --kubeconfig …`), never the operator's active context — `setup-test-e2e` reuses a same-named cluster (substring match) and `cleanup-test-e2e` unconditionally deletes it after a green run; the AWS e2e target wraps its test run with `||` and likewise deletes afterwards. If cluster creation succeeds but a prerequisite (`generate`/`vet-e2e`/…) fails, Make never enters the recipe, and the disposable cluster is left running — delete it manually (`kind delete cluster --name <name>`).
+- **End-to-end isolation**: Run `test-e2e`, `test-e2e-smoke`, `test-e2e-aws`, `test-e2e-coverage`, and `test-e2e-smoke-coverage` only against a disposable, single-use Kind cluster — one you created this run with a fresh, unique `KIND_CLUSTER=<name>` and a fresh `export KUBECONFIG=<file>` that kubectl actually uses. Verify with `kubectl config current-context`; it must point at the disposable cluster. The suite's kubectl calls (`kubectl create namespace`, `kubectl delete namespace`, `kubectl run`) inherit `KUBECONFIG` and hit whatever context kubectl resolves; `kind create cluster --kubeconfig …` without the export does not move kubectl off its operator context. `setup-test-e2e` skips creation on a substring match with an existing cluster and `cleanup-test-e2e` deletes that cluster whether the suite passed or not — the plain e2e targets always run it, the coverage variants only when `ENABLE_COVERAGE != true` (coverage runs leave the cluster standing for inspection; delete it manually), and the AWS target runs it under a `||` guard. If `generate`/`vet-e2e`/another prerequisite fails after the cluster is created, Make never runs cleanup; delete the cluster manually (`kind delete cluster --name <name>`).
 - **Run tests**: `make -C may test` for the core module and `make -C drivers/<name> test` for a driver. Use `make -C may test-e2e` or `make -C drivers/<name> test-e2e` for cluster behavior; AWS uses `make -C drivers/aws test-e2e-aws`.

@@ -24,12 +24,13 @@ MAY is a service composed of several Kubernetes controllers. PRs target `main` o
 
 A code change is not ready to report as complete, push, or open a PR until:
 
-- `make -C may test` or `make -C drivers/<name> test` passes for every affected module.
+- `make -C may lint test` (or `make -C drivers/<name> lint test`) passes for every affected module. If lint could not run (e.g. missing binary), say so explicitly; do not report done off tests alone.
 - Existing specs are updated for changed behavior.
 - New behavior, branches, and error paths have new specs.
 - Coverage is part of the change: inspect `cover.out` and cover the new code. For the core module, `make -C may report-coverage` produces the HTML report.
 - Cluster-facing changes have the relevant e2e target run, or the PR states why it could not run.
 - Ginkgo/Gomega tests follow `skills/testing-standards.md`.
+- Skill files (`skills/developer-guide.md`, `skills/pr-workflow.md`, `skills/ci-troubleshooting.md`, `skills/go-coding-standards.md`, `skills/testing-standards.md`, `AGENTS.md` at the root and per-module) are updated in the same PR when the code change makes what they say stale — wrong path, wrong constant, wrong claim about behavior. These files are not append-only manuals: the same PR contains only those staleness fixes (plus the minimal entry for a brand-new module/entry point/CRD/reconciler/driver). Do not add general prose, history, or guidance that the change did not invalidate — bloat makes the reference stop being trusted. If the change made nothing in those files stale, say nothing was edited.
 
 Do not report coding work as complete from a code read or a compile-only check; run the checks yourself. If a test cannot run, say so explicitly and state what remains unverified.
 
@@ -119,7 +120,7 @@ In interactive sessions (human + agent), always confirm with the human before pu
 
 | Mistake | Fix |
 |---------|-----|
-| Reporting work complete or pushing without running tests | Run `make -C may test` or `make -C drivers/<name> test` and record the result in Testing. |
+| Reporting work complete or pushing without running tests/lint | Run `make -C may lint test` or `make -C drivers/<name> lint test` and record the result in Testing. |
 | Adding code without tests or coverage | Update existing specs and add specs for new behavior; inspect `cover.out`. Follow `skills/testing-standards.md`. |
 | Putting explanation in Testing instead of evidence | Testing = which tests ran and passed. Why = explanation. |
 | Branching from a stale main | Always fetch and reset from origin before branching. |

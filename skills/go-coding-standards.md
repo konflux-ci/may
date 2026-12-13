@@ -132,7 +132,7 @@ Reconcile loops run frequently under load — these patterns matter.
 | **Pointer receivers for large structs** | `RunnerReconciler` methods use pointer receivers to avoid copying. |
 | **Respect `ctx.Done()`** | Check context cancellation in long-running cloud provider calls. |
 | **Prevent goroutine leaks** | Always pair goroutines with context or done-channel cleanup. |
-| **Bounded retries, correctly scoped** | Bound *operation-level* retries (API calls, dialing) with backoff or `context.Context` cancellation. For *reconciliation-level* retries of "wait for dependency" states, requeue idempotently (`RequeueAfter`) rather than failing permanently; no attempt cap on requeues — recovery happens by reported condition or next event, not by exhaustion. |
+| **Bounded retries, correctly scoped** | Bound *operation-level* retries (API calls, dialing) with a hard attempt limit **and** exponential backoff, and each blocking attempt with a per-attempt deadline (`context.WithTimeout`, or a client that honors one) — a loop with only backoff, or attempts with no deadline, shares the reconcile/manager context's lifetime and can pin a worker indefinitely. For *reconciliation-level* retries of "wait for dependency" states, requeue idempotently (`RequeueAfter`) rather than failing permanently; no attempt cap on requeues — recovery happens by reported condition or next event, not by exhaustion. |
 
 ## Quick Reference
 

@@ -27,6 +27,8 @@ Changes to the following paths require a write-access reviewer to approve them. 
 
 ## Skills
 
+- Skill files describe a repo under active construction. Keep them current in the same PR as the code that made them stale: fix only statements the change invalidates (wrong path, wrong constant, wrong claim about behavior); new content only for a genuinely new module/entry point/CRD/reconciler/driver. Do not add general prose. If the change made nothing stale, say so — a one-line note that no skill files were edited.
+
 - Before opening a PR, writing a PR description, or interpreting CI results, read `skills/pr-workflow.md`.
 - When a CI check fails on a PR, read `skills/ci-troubleshooting.md`.
 - When working interactively on new features or significant changes, read `skills/brainstorming-workflow.md` before making changes.
