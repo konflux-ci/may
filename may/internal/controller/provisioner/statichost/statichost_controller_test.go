@@ -180,11 +180,6 @@ var _ = Describe("Host Controller", func() {
 					NamespacedName: typeNamespacedName,
 				})).To(Equal(reconcile.Result{}))
 
-				By("Reconciling again so CreateOrPatch patches the UID-based label")
-				Expect(controllerReconciler.Reconcile(ctx, reconcile.Request{
-					NamespacedName: typeNamespacedName,
-				})).To(Equal(reconcile.Result{}))
-
 				By("Asserting each runner has RunnerUserLabel set to its UID")
 				runners := fetchRunners(ctx, k8sClient, typeNamespacedName)
 				Expect(runners.Items).NotTo(BeEmpty())
