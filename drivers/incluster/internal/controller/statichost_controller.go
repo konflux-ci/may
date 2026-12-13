@@ -23,6 +23,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 
 	"golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
@@ -95,7 +96,7 @@ func (r *StaticHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	case maykonfluxcidevv1alpha1.HostStatusReady:
 		return r.ensureReady(ctx, &h)
 	case maykonfluxcidevv1alpha1.HostStatusDrain:
-		panic("to be implemented")
+		return ctrl.Result{}, fmt.Errorf("drain status is not yet supported by the incluster driver for host %s/%s", h.Namespace, h.Name)
 	}
 
 	return ctrl.Result{}, nil
