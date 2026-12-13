@@ -68,6 +68,18 @@ type StaticHost struct {
 	Status StaticHostStatus `json:"status,omitempty,omitzero"`
 }
 
+func (h *StaticHost) GetHostCoreSpec() HostCoreSpec {
+	return h.Spec.HostCoreSpec
+}
+
+func (h *StaticHost) GetHostCommonStatus() HostCommonStatus {
+	return h.Status.HostCommonStatus
+}
+
+func (h *StaticHost) SetHostCommonStatus(s HostCommonStatus) {
+	h.Status.HostCommonStatus = s
+}
+
 // +kubebuilder:object:root=true
 
 // StaticHostList contains a list of Host
