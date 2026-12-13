@@ -133,7 +133,7 @@ func StaticHostContexts() {
 			Eventually(func(g Gomega) {
 				h := getStaticHost(g, namespace, staticHostName)
 				g.Expect(h.Status.Runners.Ready).To(Equal(2), "status.runners.ready should be 2")
-				g.Expect(h.Status.Runners.Stopped).To(Equal(0), "status.runners.stopped should be 0")
+				g.Expect(h.Status.Runners.NotReady).To(Equal(0), "status.runners.stopped should be 0")
 			}).WithTimeout(2 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 		})
 

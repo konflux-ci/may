@@ -17726,19 +17726,23 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              externalAddresses:
+                items:
+                  type: string
+                type: array
               pipelines:
                 items:
                   type: string
                 type: array
               runners:
                 properties:
+                  notReady:
+                    type: integer
                   ready:
                     type: integer
-                  stopped:
-                    type: integer
                 required:
+                - notReady
                 - ready
-                - stopped
                 type: object
               state:
                 type: string

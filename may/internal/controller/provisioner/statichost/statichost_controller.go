@@ -186,22 +186,20 @@ func (r *StaticHostReconciler) ensureRunnersInfoIsInStatus(ctx context.Context, 
 
 func (r *StaticHostReconciler) ensureReadyRunnersAreInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.StaticHost, rr maykonfluxcidevv1alpha1.RunnerList) (bool, error) {
 	ready := 0
-	stopped := 0
 	for _, u := range rr.Items {
-		switch {
-		case runner.IsReady(u):
+		if runner.IsReady(u) {
 			ready++
-		case runner.IsStopped(u):
-			stopped++
 		}
 	}
+
+	notReady := len(rr.Items) - ready
 	// check if already up to date
-	if ready == h.Status.Runners.Ready && stopped == h.Status.Runners.Stopped {
+	if ready == h.Status.Runners.Ready && notReady == h.Status.Runners.NotReady {
 		return false, nil
 	}
 
 	h.Status.Runners.Ready = ready
-	h.Status.Runners.Stopped = stopped
+	h.Status.Runners.NotReady = notReady
 	return true, r.Status().Update(ctx, &h)
 }
 

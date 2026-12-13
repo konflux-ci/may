@@ -77,10 +77,12 @@ type HostCommonStatus struct {
 	State *HostActualState `json:"state,omitempty"`
 
 	Runners HostStatusRunners `json:"runners,omitempty"`
+
+	ExternalAddresses []string `json:"externalAddresses,omitempty"`
 }
 
 type HostStatusRunners struct {
 	Ready int `json:"ready"`
 
-	Stopped int `json:"stopped"`
+	NotReady int `json:"notReady"`
 }
