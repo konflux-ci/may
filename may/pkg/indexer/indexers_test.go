@@ -117,6 +117,9 @@ var _ = Describe("SetupFieldIndexers", func() {
 					[]string{"false"}),
 				Entry("Ready is unknown", runnerWithReadyCondition(metav1.ConditionUnknown, runner.ConditionReasonInitializing),
 					[]string{"false"}),
+				Entry("Ready reason with false status",
+					runnerWithReadyCondition(metav1.ConditionFalse, runner.ConditionReasonReady),
+					[]string{"false"}),
 				Entry("Ready condition is absent", &maykonfluxcidevv1alpha1.Runner{}, []string{"false"}),
 			)
 		})

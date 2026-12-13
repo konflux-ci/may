@@ -18,7 +18,6 @@ package indexertest
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -45,11 +44,19 @@ import (
 	"github.com/konflux-ci/may/pkg/runner"
 )
 
-// These specs exercise the field indexers through a cache-backed client
-// prepared by envtest, the same wiring as production (mgr.GetFieldIndexer() with a
-// cached Reader). The unit specs in indexers_test.go cover registration and
-// failure behavior; these specs cover the fieldSelector list behavior that
-// only exists once the informer has applied the index to the store.
+// These specs exercise the field indexers through a cache-backed client prepared by envtest,
+// the same wiring as production (mgr.GetFieldIndexer() with a cached Reader). The unit specs
+// in indexers_test.go cover registration and failure behavior; these specs cover the
+// fieldSelector list behavior that only exists once the informer has applied the index to the store.
+//
+// Run them via 'make test' in the may module, or set KUBEBUILDER_ASSETS to a version-selected
+// envtest install first, exactly as the Makefile does:
+//
+//	KUBEBUILDER_ASSETS="$(shell ./bin/setup-envtest use <version> --bin-dir ./bin -p path)" \
+//	go test ./pkg/indexer/indexertest/
+//
+// Without KUBEBUILDER_ASSETS, envtest resolves binaries from its default search path; no
+// scanning of bin/k8s is performed, so the suite never picks an incompatible install.
 var (
 	testEnv         *envtest.Environment
 	cfg             *rest.Config
@@ -86,11 +93,6 @@ var _ = BeforeSuite(func(ctx context.Context) {
 	DeferCleanup(func() {
 		cleanupOnce.Do(teardown)
 	})
-
-	// Retrieve the first found binary directory to allow running tests from IDEs
-	if getFirstFoundEnvTestBinaryDir() != "" {
-		testEnv.BinaryAssetsDirectory = getFirstFoundEnvTestBinaryDir()
-	}
 
 	cfg, err = testEnv.Start()
 	Expect(err).ShouldNot(HaveOccurred())
@@ -140,6 +142,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", func() {
 		createRunner(ctx, nsA.Name, "free-ready", metav1.ConditionTrue, runner.ConditionReasonReady, nil)
 		createRunner(ctx, nsA.Name, "free-init", metav1.ConditionFalse, runner.ConditionReasonInitializing, nil)
 		createRunner(ctx, nsA.Name, "free-cleaning", metav1.ConditionFalse, runner.ConditionReasonCleaning, nil)
+		createRunner(ctx, nsA.Name, "free-false-ready", metav1.ConditionFalse, runner.ConditionReasonReady, nil)
 		createRunner(ctx, nsA.Name, "free-unknown", metav1.ConditionUnknown, runner.ConditionReasonInitializing, nil)
 		createRunner(ctx, nsA.Name, "reserved-a-ns-a", metav1.ConditionTrue, runner.ConditionReasonReady,
 			&maykonfluxcidevv1alpha1.ClaimReference{Name: "claim-a", Namespace: nsA.Name})
@@ -236,7 +239,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldStatusReady: runner.ConditionReasonReady,
-				})).Should(ConsistOf("free-ready", "reserved-a-ns-a", "reserved-a-ns-b", "reserved-b-ns-a"))
+				})).Should(ConsistOf("free-ready", "free-false-ready", "reserved-a-ns-a", "reserved-a-ns-b", "reserved-b-ns-a"))
 
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldStatusReady: runner.ConditionReasonInitializing,
@@ -258,7 +261,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", func() {
 
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldIsStatusReady: "false",
-				})).Should(ConsistOf("free-init", "free-cleaning", "free-unknown"))
+				})).Should(ConsistOf("free-init", "free-cleaning", "free-unknown", "free-false-ready"))
 			}).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
@@ -419,23 +422,4 @@ func cachedClaimNames(ctx context.Context, namespace string, matchingFields clie
 		keys = append(keys, client.ObjectKeyFromObject(&list.Items[i]).String())
 	}
 	return keys
-}
-
-// getFirstFoundEnvTestBinaryDir locates the first binary in the specified path.
-// ENVTEST-based tests depend on specific binaries, usually located in paths set by
-// controller-runtime. When running tests directly (e.g., via an IDE) without using
-// Makefile targets, the 'BinaryAssetsDirectory' must be explicitly configured.
-func getFirstFoundEnvTestBinaryDir() string {
-	basePath := filepath.Join("..", "..", "..", "bin", "k8s")
-	entries, err := os.ReadDir(basePath)
-	if err != nil {
-		logf.Log.Error(err, "Failed to read directory", "path", basePath)
-		return ""
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			return filepath.Join(basePath, entry.Name())
-		}
-	}
-	return ""
 }
