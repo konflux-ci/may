@@ -10,7 +10,7 @@ description: >
 
 ## Overview
 
-Architecture and orientation for the MAY codebase, as of 2026-12-13. Repo layout and per-module commands live in `AGENTS.md` at the root and in each module; PR and CI process live in `skills/pr-workflow.md` and `skills/ci-troubleshooting.md`. Tests are required for every code change; do not report work as complete until the relevant tests pass. See Testing Is Required and `skills/testing-standards.md`.
+Architecture and orientation for the MAY codebase, as of konflux-ci/may#238. Repo layout and per-module commands live in `AGENTS.md` at the root and in each module; PR and CI process live in `skills/pr-workflow.md` and `skills/ci-troubleshooting.md`. Tests are required for every code change; do not report work as complete until the relevant tests pass. See Testing Is Required and `skills/testing-standards.md`.
 
 ## When to Use
 
