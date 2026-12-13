@@ -18,6 +18,7 @@ package indexertest
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -68,6 +69,11 @@ var (
 
 var _ = BeforeSuite(func(ctx context.Context) {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
+
+	By("checking that KUBEBUILDER_ASSETS is set")
+	Expect(os.Getenv("KUBEBUILDER_ASSETS")).NotTo(BeEmpty(),
+		"KUBEBUILDER_ASSETS must point at a version-selected envtest install; "+
+			"set it with `export KUBEBUILDER_ASSETS=\"$(make print-envtest-assets)\"` from the may directory")
 
 	var err error
 
