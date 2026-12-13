@@ -59,10 +59,7 @@ type HostRequestedStatus string
 const (
 	HostStatusPending HostRequestedStatus = "Pending"
 	HostStatusReady   HostRequestedStatus = "Ready"
-	HostStatusDrain   HostRequestedStatus = "Drain"
-
-	// Deprecated: Use HostStatusDrain.
-	HostStatusDrained = HostStatusDrain
+	HostStatusDrain HostRequestedStatus = "Drain"
 )
 
 type HostActualState string
