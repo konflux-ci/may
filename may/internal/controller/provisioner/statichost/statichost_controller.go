@@ -277,6 +277,9 @@ func (r *StaticHostReconciler) ensureHostRunnersExists(ctx context.Context, h *m
 			u.Labels[constants.HostLabel] = h.Name
 			u.Labels[constants.RunnerIdLabel] = fmt.Sprintf("%v", i)
 			u.Labels[constants.RunnerTypeLabel] = provisionerconstants.RunnerTypeStatic
+			// On patch (existing objects), UID is populated from the API server.
+			// On create, UID is empty here; fixed immediately after CreateOrPatch below.
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
 			u.Spec.Resources = h.Spec.Runners.Resources
 			u.Spec.Flavor = h.Spec.Flavor
 			u.Spec.Queue = h.Spec.Queue
@@ -287,6 +290,12 @@ func (r *StaticHostReconciler) ensureHostRunnersExists(ctx context.Context, h *m
 			errs = append(errs, err)
 		} else if op == controllerutil.OperationResultCreated {
 			runnersCreated.Inc()
+			// UID is now assigned by the API server; patch the runner-user label
+			// immediately so the binder never sees an empty value.
+			u.Labels[constants.RunnerUserLabel] = string(u.UID)
+			if err := r.Update(ctx, &u); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	return errors.Join(errs...)
