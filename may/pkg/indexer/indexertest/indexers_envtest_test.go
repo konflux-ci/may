@@ -49,14 +49,15 @@ import (
 // in indexers_test.go cover registration and failure behavior; these specs cover the
 // fieldSelector list behavior that only exists once the informer has applied the index to the store.
 //
-// Run them via 'make test' in the may module, or set KUBEBUILDER_ASSETS to a version-selected
-// envtest install first, exactly as the Makefile does:
+// Run them via 'make test' in the may module (it exports KUBEBUILDER_ASSETS via setup-envtest).
 //
-//	KUBEBUILDER_ASSETS="$(shell ./bin/setup-envtest use <version> --bin-dir ./bin -p path)" \
+// For a direct or IDE run, resolve the assets path with the Makefile and export it:
+//
+//	export KUBEBUILDER_ASSETS="$(make print-envtest-assets)"
 //	go test ./pkg/indexer/indexertest/
 //
-// Without KUBEBUILDER_ASSETS, envtest resolves binaries from its default search path; no
-// scanning of bin/k8s is performed, so the suite never picks an incompatible install.
+// print-envtest-assets reuses LOCALBIN, ENVTEST, and ENVTEST_K8S_VERSION, so overrides apply.
+// bin/ is not committed. The suite fails in BeforeSuite if KUBEBUILDER_ASSETS is empty.
 var (
 	testEnv         *envtest.Environment
 	cfg             *rest.Config
