@@ -2,7 +2,8 @@
 name: pr-workflow
 description: >
   Use when opening, monitoring, or iterating on a pull request in MAY,
-  including PR body template, CI interpretation, and commit conventions.
+  including PR body template, test and coverage requirements, CI interpretation,
+  and commit conventions.
 ---
 
 # PR Workflow
@@ -18,6 +19,20 @@ MAY is a service composed of several Kubernetes controllers. PRs target `main` o
 - About to open a PR or write a PR description
 - Iterating on a PR based on review feedback
 - Preparing commits for a change
+
+## Definition of Done
+
+A code change is not ready to report as complete, push, or open a PR until:
+
+- `make -C may lint test` (or `make -C drivers/<name> lint test`) passes for every affected module. If lint could not run (e.g. missing binary), say so explicitly; do not report done off tests alone.
+- Existing specs are updated for changed behavior.
+- New behavior, branches, and error paths have new specs.
+- Coverage is part of the change: inspect `cover.out` and cover the new code. For the core module, `make -C may report-coverage` produces the HTML report.
+- Cluster-facing changes have the relevant e2e target run, or the PR states why it could not run.
+- Ginkgo/Gomega tests follow `skills/testing-standards.md`.
+- Skill files (`skills/developer-guide.md`, `skills/pr-workflow.md`, `skills/ci-troubleshooting.md`, `skills/go-coding-standards.md`, `skills/testing-standards.md`, `AGENTS.md` at the root and per-module) are updated in the same PR when the code change makes what they say stale — wrong path, wrong constant, wrong claim about behavior. These files are not append-only manuals: the same PR contains only those staleness fixes (plus the minimal entry for a brand-new module/entry point/CRD/reconciler/driver). Do not add general prose, history, or guidance that the change did not invalidate — bloat makes the reference stop being trusted. If the change made nothing in those files stale, say nothing was edited.
+
+Do not report coding work as complete from a code read or a compile-only check; run the checks yourself. If a test cannot run, say so explicitly and state what remains unverified.
 
 ## Branch Setup
 
@@ -58,14 +73,14 @@ Every PR follows this structure:
 ## Testing
 
 - <which tests cover this change and their results>
-- <e.g., "Added Ginkgo specs for the new handler — `make test` passes">
-- <e.g., "Existing acceptance tests in dumb-proxy/smart-proxy cover this path — both pass">
+- <e.g., "Added Ginkgo specs for the new Runner status path — `make -C may test` passes">
+- <e.g., "Existing e2e coverage in `may/test/e2e/statichost_test.go` covers this path — `make -C may test-e2e` passes">
 ```
 
 **Rules:**
 - **What** — Concise change list and Jira link. Don't explain why here.
 - **Why** — Motivation only. Keep it brief.
-- **Testing** — Show that appropriate tests were run and passed. This can be new tests you added or existing tests that cover the change. Reference the specific test type (unit, performance, acceptance) and confirm they pass.
+- **Testing** — Show that the required tests were run and passed: the exact `make` target or targets, the modules covered, and the result. State which existing specs were updated and which new specs cover new behavior. If an e2e target could not run, say why.
 
 ## Commit Conventions
 
@@ -94,7 +109,7 @@ Trailers (at end of commit message body). Use the actual agent/tool identity:
 | **agent-files-enforce** | Applies the `agent-config-review-required` label when protected agent config files are changed. Posts the `Agent File Policy` commit status — blocks merge until a write-access reviewer removes the label. |
 
 **CI caveats:**
-- Acceptance tests can be flaky due to Kind cluster setup — if logs show no relevant errors, rerun with `gh run rerun <run-id> --failed`.
+- E2E tests can be flaky due to Kind cluster setup — if logs show no relevant errors, rerun with `gh run rerun <run-id> --failed`.
 - Tekton pipeline failures are best investigated manually through the Konflux UI. Use `/retest` to re-trigger, but don't try to diagnose these yourself.
 
 ## Interactive Sessions
@@ -105,7 +120,8 @@ In interactive sessions (human + agent), always confirm with the human before pu
 
 | Mistake | Fix |
 |---------|-----|
-| Not running tests before pushing | Run `make -C <PATH> lint test test-e2e` locally, mention results in Testing. |
+| Reporting work complete or pushing without running tests/lint | Run `make -C may lint test` or `make -C drivers/<name> lint test` and record the result in Testing. |
+| Adding code without tests or coverage | Update existing specs and add specs for new behavior; inspect `cover.out`. Follow `skills/testing-standards.md`. |
 | Putting explanation in Testing instead of evidence | Testing = which tests ran and passed. Why = explanation. |
 | Branching from a stale main | Always fetch and reset from origin before branching. |
 | Missing Jira key in commit message | Prefix every commit with `KFLUXINFRA-1234`. |
