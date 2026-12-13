@@ -229,6 +229,9 @@ func (r *DynamicHostReconciler) ensureRunnerExists(ctx context.Context, h *mayko
 	}
 
 	// Self-heal RunnerUserLabel if empty (e.g. prior Create succeeded but Update failed)
+	if u.Labels == nil {
+		u.Labels = map[string]string{}
+	}
 	if u.Labels[constants.RunnerUserLabel] == "" {
 		u.Labels[constants.RunnerUserLabel] = string(u.UID)
 		if err := r.Update(ctx, &u); err != nil {
