@@ -14,13 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package indexertest
+package indexer
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,7 +45,6 @@ import (
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 	"github.com/konflux-ci/may/pkg/claim"
-	"github.com/konflux-ci/may/pkg/indexer"
 	"github.com/konflux-ci/may/pkg/runner"
 )
 
@@ -50,15 +53,15 @@ import (
 // in indexers_test.go cover registration and failure behavior; these specs cover the
 // fieldSelector list behavior that only exists once the informer has applied the index to the store.
 //
-// Run them via 'make test' in the may module (it exports KUBEBUILDER_ASSETS via setup-envtest).
+// The envtest group is labeled "envtest" and runs in an Ordered container whose BeforeAll
+// owns the control plane, so the unit specs run without control-plane binaries:
 //
-// For a direct or IDE run, resolve the assets path with the Makefile and export it:
+//	go test ./pkg/indexer -args -ginkgo.label-filter='!envtest'
 //
-//	export KUBEBUILDER_ASSETS="$(make print-envtest-assets)"
-//	go test ./pkg/indexer/indexertest/
-//
-// print-envtest-assets reuses LOCALBIN, ENVTEST, and ENVTEST_K8S_VERSION, so overrides apply.
-// bin/ is not committed. The suite fails in BeforeSuite if KUBEBUILDER_ASSETS is empty.
+// An unfiltered run executes both groups and requires envtest assets for the cache-backed
+// specs: via 'make test' (KUBEBUILDER_ASSETS) or an installed binaries directory under
+// <module>/bin/k8s matching the current platform (see envtestBinaryDir). Paths are resolved
+// from this file's location, so the suite does not depend on the working directory.
 var (
 	testEnv         *envtest.Environment
 	cfg             *rest.Config
@@ -67,78 +70,96 @@ var (
 	k8sCachedClient client.Client
 )
 
-var _ = BeforeSuite(func(ctx context.Context) {
+var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
-
-	By("checking that KUBEBUILDER_ASSETS is set")
-	Expect(os.Getenv("KUBEBUILDER_ASSETS")).NotTo(BeEmpty(),
-		"KUBEBUILDER_ASSETS must point at a version-selected envtest install; "+
-			"set it with `export KUBEBUILDER_ASSETS=\"$(make print-envtest-assets)\"` from the may directory")
-
-	var err error
-
-	Expect(maykonfluxcidevv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
-
-	useExistingCluster := false
-
-	testEnv = &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "..", "config", "crd", "bases")},
-		ErrorIfCRDPathMissing: true,
-		// Never write fixtures to a caller-provided cluster; always stand up a local control plane.
-		UseExistingCluster: &useExistingCluster,
-	}
-
-	cacheCtx, cacheCancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	var cleanupOnce sync.Once
-	teardown := func() {
-		cacheCancel()
-		wg.Wait()
-		Expect(testEnv.Stop()).ShouldNot(HaveOccurred())
-	}
-	// Registered before any setup step can fail, so a failed start still stops the control plane.
-	DeferCleanup(func() {
-		cleanupOnce.Do(teardown)
-	})
-
-	cfg, err = testEnv.Start()
-	Expect(err).ShouldNot(HaveOccurred())
-	Expect(cfg).ShouldNot(BeNil())
-
-	k8sClient, err = client.New(cfg, client.Options{Scheme: scheme.Scheme})
-	Expect(err).ShouldNot(HaveOccurred())
-
-	k8sClientCache, err = cache.New(cfg, cache.Options{Scheme: scheme.Scheme})
-	Expect(err).ShouldNot(HaveOccurred())
-	Expect(indexer.SetupFieldIndexers(ctx, k8sClientCache, logr.Discard())).Should(Succeed())
-
-	k8sCachedClient, err = client.New(cfg, client.Options{
-		Scheme: scheme.Scheme,
-		Cache: &client.CacheOptions{
-			Reader: k8sClientCache,
-		},
-	})
-	Expect(err).ShouldNot(HaveOccurred())
-	Expect(k8sCachedClient).ShouldNot(BeNil())
-
-	wg.Go(func() {
-		defer GinkgoRecover()
-		Expect(k8sClientCache.Start(cacheCtx)).Should(Or(
-			Succeed(),
-			MatchError(context.Canceled),
-			MatchError(context.DeadlineExceeded),
-		))
-	})
-
-	Eventually(func(g Gomega) {
-		syncCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		g.Expect(k8sClientCache.WaitForCacheSync(syncCtx)).Should(BeTrue())
-	}).WithTimeout(1 * time.Minute).Should(Succeed())
 })
 
-var _ = Describe("SetupFieldIndexers with a cache-backed client", func() {
+var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label("envtest"), func() {
 	var nsA, nsB *corev1.Namespace
+
+	BeforeAll(func(ctx context.Context) {
+		var err error
+
+		Expect(maykonfluxcidevv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
+
+		useExistingCluster := false
+
+		root, err := moduleRoot()
+		if err != nil {
+			Fail(err.Error())
+		}
+
+		testEnv = &envtest.Environment{
+			CRDDirectoryPaths:     []string{filepath.Join(root, "config", "crd", "bases")},
+			ErrorIfCRDPathMissing: true,
+			// Never write fixtures to a caller-provided cluster; always stand up a local control plane.
+			UseExistingCluster: &useExistingCluster,
+		}
+		switch assets := os.Getenv("KUBEBUILDER_ASSETS"); {
+		case assets != "":
+			testEnv.BinaryAssetsDirectory = assets
+		default:
+			// BinPathFinder uses LookupEnv, so an empty KUBEBUILDER_ASSETS would
+			// hijack path resolution ("etcd" with no directory); normalize it away.
+			_ = os.Unsetenv("KUBEBUILDER_ASSETS")
+			// Repo-local binaries are one option; leave BinaryAssetsDirectory empty
+			// otherwise so envtest resolves KUBEBUILDER_ASSETS, TEST_ASSET_* or
+			// /usr/local/kubebuilder/bin itself.
+			if fallback, fallbackErr := envtestBinaryDir(root); fallbackErr == nil {
+				testEnv.BinaryAssetsDirectory = fallback
+			}
+		}
+
+		cacheCtx, cacheCancel := context.WithCancel(context.Background())
+		var wg sync.WaitGroup
+		var cleanupOnce sync.Once
+		teardown := func() {
+			cacheCancel()
+			wg.Wait()
+			Expect(testEnv.Stop()).ShouldNot(HaveOccurred())
+		}
+		// Registered before any setup step can fail, so a failed start still stops the control plane.
+		DeferCleanup(func() {
+			cleanupOnce.Do(teardown)
+		})
+
+		cfg, err = testEnv.Start()
+		Expect(err).ShouldNot(HaveOccurred(),
+			"envtest failed to start; install the control-plane binaries with `make setup-envtest`, "+
+				"or export KUBEBUILDER_ASSETS to a directory holding etcd, kube-apiserver and kubectl")
+		Expect(cfg).ShouldNot(BeNil())
+
+		k8sClient, err = client.New(cfg, client.Options{Scheme: scheme.Scheme})
+		Expect(err).ShouldNot(HaveOccurred())
+
+		k8sClientCache, err = cache.New(cfg, cache.Options{Scheme: scheme.Scheme})
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(SetupFieldIndexers(ctx, k8sClientCache, logr.Discard())).Should(Succeed())
+
+		k8sCachedClient, err = client.New(cfg, client.Options{
+			Scheme: scheme.Scheme,
+			Cache: &client.CacheOptions{
+				Reader: k8sClientCache,
+			},
+		})
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(k8sCachedClient).ShouldNot(BeNil())
+
+		wg.Go(func() {
+			defer GinkgoRecover()
+			Expect(k8sClientCache.Start(cacheCtx)).Should(Or(
+				Succeed(),
+				MatchError(context.Canceled),
+				MatchError(context.DeadlineExceeded),
+			))
+		})
+
+		Eventually(func(g Gomega) {
+			syncCtx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			g.Expect(k8sClientCache.WaitForCacheSync(syncCtx)).Should(BeTrue())
+		}).WithTimeout(1 * time.Minute).Should(Succeed())
+	})
 
 	BeforeEach(func(ctx context.Context) {
 		nsA = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "indexer-a-"}}
@@ -413,6 +434,150 @@ func cachedRunnerNames(ctx context.Context, namespace string, matchingFields cli
 		names = append(names, list.Items[i].Name)
 	}
 	return names
+}
+
+// moduleRoot returns the MAY module directory. It prefers the path of this source file,
+// which is independent of the working directory the suite is launched from. A trimpath or
+// otherwise rewritten build records a non-absolute file name, in which case it falls back
+// to walking upward from the working directory and identifies the checkout by its go.mod
+// module path and the CRD directory.
+func moduleRoot() (string, error) {
+	_, file, _, ok := runtime.Caller(0)
+	if ok {
+		if root, ok := mayModuleDir(filepath.Join(filepath.Dir(file), "..", "..")); ok {
+			return root, nil
+		}
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("locate working directory: %w", err)
+	}
+	for current := cwd; ; current = filepath.Dir(current) {
+		if root, ok := mayModuleDir(current); ok {
+			return root, nil
+		}
+		if parent := filepath.Dir(current); parent == current {
+			return "", fmt.Errorf(
+				"unable to locate the MAY module (module %q with config/crd/bases) from %s or from this file's path %q",
+				mayModulePath, cwd, file)
+		}
+	}
+}
+
+// mayModulePath is the module path recorded in the MAY module's go.mod.
+const mayModulePath = "github.com/konflux-ci/may"
+
+// mayModuleDir reports whether dir is the MAY module checkout, identified by its go.mod
+// module path and the CRD directory, and returns dir in that case.
+func mayModuleDir(dir string) (string, bool) {
+	contents, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return "", false
+	}
+	if !hasModulePath(contents, mayModulePath) {
+		return "", false
+	}
+	info, err := os.Stat(filepath.Join(dir, "config", "crd", "bases"))
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	return dir, true
+}
+
+// hasModulePath reports whether a go.mod declares modulePath as its module line.
+func hasModulePath(contents []byte, modulePath string) bool {
+	want := "module " + modulePath
+	for line := range strings.Lines(string(contents)) {
+		if strings.TrimSpace(line) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// envtestBinaryDir selects the highest-version installed assets directory under
+// <module>/bin/k8s matching the current platform. A directory qualifies only when it is
+// named <major>.<minor>.<patch>-<os>-<arch> and holds etcd, kube-apiserver and kubectl.
+// Explicit KUBEBUILDER_ASSETS takes precedence over this fallback.
+func envtestBinaryDir(moduleRootDir string) (string, error) {
+	root := filepath.Join(moduleRootDir, "bin", "k8s")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", fmt.Errorf("read assets directory %s: %w", root, err)
+	}
+
+	type candidate struct {
+		version [3]int
+		name    string
+	}
+	var candidates []candidate
+	suffix := "-" + runtime.GOOS + "-" + runtime.GOARCH
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		version, ok := parseEnvtestDirName(entry.Name(), suffix)
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if !hasEnvtestBinaries(dir) {
+			continue
+		}
+		candidates = append(candidates, candidate{version: version, name: dir})
+	}
+	if len(candidates) == 0 {
+		return "", fmt.Errorf("no installed envtest assets for %s/%s under %s", runtime.GOOS, runtime.GOARCH, root)
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int {
+		return compareVersions(b.version, a.version)
+	})
+	return candidates[0].name, nil
+}
+
+// parseEnvtestDirName parses a "<major>.<minor>.<patch>-<os>-<arch>" assets directory name.
+// The platform suffix must match exactly, so a darwin install is never picked on linux.
+func parseEnvtestDirName(name, platformSuffix string) ([3]int, bool) {
+	var zero [3]int
+	if !strings.HasSuffix(name, platformSuffix) {
+		return zero, false
+	}
+	parts := strings.Split(strings.TrimSuffix(name, platformSuffix), ".")
+	if len(parts) != 3 {
+		return zero, false
+	}
+	var version [3]int
+	for i, part := range parts {
+		v, err := strconv.Atoi(part)
+		if err != nil || v < 0 {
+			return zero, false
+		}
+		version[i] = v
+	}
+	return version, true
+}
+
+func compareVersions(a, b [3]int) int {
+	for i := range a {
+		switch {
+		case a[i] > b[i]:
+			return 1
+		case a[i] < b[i]:
+			return -1
+		}
+	}
+	return 0
+}
+
+func hasEnvtestBinaries(dir string) bool {
+	for _, binary := range []string{"etcd", "kube-apiserver", "kubectl"} {
+		path := filepath.Join(dir, binary)
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func cachedClaimNames(ctx context.Context, namespace string, matchingFields client.MatchingFields) []string {
