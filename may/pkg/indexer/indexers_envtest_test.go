@@ -18,13 +18,9 @@ package indexer
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -59,9 +55,9 @@ import (
 //	go test ./pkg/indexer -args -ginkgo.label-filter='!envtest'
 //
 // An unfiltered run executes both groups and requires envtest assets for the cache-backed
-// specs: via 'make test' (KUBEBUILDER_ASSETS) or an installed binaries directory under
-// <module>/bin/k8s matching the current platform (see envtestBinaryDir). Paths are resolved
-// from this file's location, so the suite does not depend on the working directory.
+// specs: via 'make test' (KUBEBUILDER_ASSETS) or a version-selected install under
+// bin/k8s located via getFirstFoundEnvTestBinaryDir. Run specs from the package directory,
+// as `go test` and IDE test runners do; the CRD path is relative to it.
 var (
 	testEnv         *envtest.Environment
 	cfg             *rest.Config
@@ -82,32 +78,22 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 
 		Expect(maykonfluxcidevv1alpha1.AddToScheme(scheme.Scheme)).To(Succeed())
 
-		useExistingCluster := false
-
-		root, err := moduleRoot()
-		if err != nil {
-			Fail(err.Error())
+		// BinPathFinder uses LookupEnv; an empty KUBEBUILDER_ASSETS would hijack
+		// path resolution ("etcd" with no directory), so normalize it away.
+		if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+			_ = os.Unsetenv("KUBEBUILDER_ASSETS")
 		}
 
+		useExistingCluster := false
+
 		testEnv = &envtest.Environment{
-			CRDDirectoryPaths:     []string{filepath.Join(root, "config", "crd", "bases")},
+			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
 			ErrorIfCRDPathMissing: true,
 			// Never write fixtures to a caller-provided cluster; always stand up a local control plane.
 			UseExistingCluster: &useExistingCluster,
 		}
-		switch assets := os.Getenv("KUBEBUILDER_ASSETS"); {
-		case assets != "":
-			testEnv.BinaryAssetsDirectory = assets
-		default:
-			// BinPathFinder uses LookupEnv, so an empty KUBEBUILDER_ASSETS would
-			// hijack path resolution ("etcd" with no directory); normalize it away.
-			_ = os.Unsetenv("KUBEBUILDER_ASSETS")
-			// Repo-local binaries are one option; leave BinaryAssetsDirectory empty
-			// otherwise so envtest resolves KUBEBUILDER_ASSETS, TEST_ASSET_* or
-			// /usr/local/kubebuilder/bin itself.
-			if fallback, fallbackErr := envtestBinaryDir(root); fallbackErr == nil {
-				testEnv.BinaryAssetsDirectory = fallback
-			}
+		if dir := getFirstFoundEnvTestBinaryDir(); dir != "" {
+			testEnv.BinaryAssetsDirectory = dir
 		}
 
 		cacheCtx, cacheCancel := context.WithCancel(context.Background())
@@ -233,7 +219,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 				g.Expect(cachedClaimNames(ctx, nsA.Name, client.MatchingFields{
 					claim.FieldStatusConditionClaimed: claim.ConditionReasonPending,
 				})).Should(ConsistOf(nsA.Name + "/pending-a"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 
 		It("should return the scheduled Claims in the namespace", func(ctx context.Context) {
@@ -436,148 +422,27 @@ func cachedRunnerNames(ctx context.Context, namespace string, matchingFields cli
 	return names
 }
 
-// moduleRoot returns the MAY module directory. It prefers the path of this source file,
-// which is independent of the working directory the suite is launched from. A trimpath or
-// otherwise rewritten build records a non-absolute file name, in which case it falls back
-// to walking upward from the working directory and identifies the checkout by its go.mod
-// module path and the CRD directory.
-func moduleRoot() (string, error) {
-	_, file, _, ok := runtime.Caller(0)
-	if ok {
-		if root, ok := mayModuleDir(filepath.Join(filepath.Dir(file), "..", "..")); ok {
-			return root, nil
-		}
-	}
-	cwd, err := os.Getwd()
+// getFirstFoundEnvTestBinaryDir locates the first binary in the specified path.
+// ENVTEST-based tests depend on specific binaries, usually located in paths set by
+// controller-runtime. When running tests directly (e.g., via an IDE) without using
+// Makefile targets, the 'BinaryAssetsDirectory' must be explicitly configured.
+//
+// This function streamlines the process by finding the required binaries, similar to
+// setting the 'KUBEBUILDER_ASSETS' environment variable. To ensure the binaries are
+// properly set up, run 'make setup-envtest' beforehand.
+func getFirstFoundEnvTestBinaryDir() string {
+	basePath := filepath.Join("..", "..", "bin", "k8s")
+	entries, err := os.ReadDir(basePath)
 	if err != nil {
-		return "", fmt.Errorf("locate working directory: %w", err)
+		logf.Log.Error(err, "Failed to read directory", "path", basePath)
+		return ""
 	}
-	for current := cwd; ; current = filepath.Dir(current) {
-		if root, ok := mayModuleDir(current); ok {
-			return root, nil
-		}
-		if parent := filepath.Dir(current); parent == current {
-			return "", fmt.Errorf(
-				"unable to locate the MAY module (module %q with config/crd/bases) from %s or from this file's path %q",
-				mayModulePath, cwd, file)
-		}
-	}
-}
-
-// mayModulePath is the module path recorded in the MAY module's go.mod.
-const mayModulePath = "github.com/konflux-ci/may"
-
-// mayModuleDir reports whether dir is the MAY module checkout, identified by its go.mod
-// module path and the CRD directory, and returns dir in that case.
-func mayModuleDir(dir string) (string, bool) {
-	contents, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if err != nil {
-		return "", false
-	}
-	if !hasModulePath(contents, mayModulePath) {
-		return "", false
-	}
-	info, err := os.Stat(filepath.Join(dir, "config", "crd", "bases"))
-	if err != nil || !info.IsDir() {
-		return "", false
-	}
-	return dir, true
-}
-
-// hasModulePath reports whether a go.mod declares modulePath as its module line.
-func hasModulePath(contents []byte, modulePath string) bool {
-	want := "module " + modulePath
-	for line := range strings.Lines(string(contents)) {
-		if strings.TrimSpace(line) == want {
-			return true
-		}
-	}
-	return false
-}
-
-// envtestBinaryDir selects the highest-version installed assets directory under
-// <module>/bin/k8s matching the current platform. A directory qualifies only when it is
-// named <major>.<minor>.<patch>-<os>-<arch> and holds etcd, kube-apiserver and kubectl.
-// Explicit KUBEBUILDER_ASSETS takes precedence over this fallback.
-func envtestBinaryDir(moduleRootDir string) (string, error) {
-	root := filepath.Join(moduleRootDir, "bin", "k8s")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return "", fmt.Errorf("read assets directory %s: %w", root, err)
-	}
-
-	type candidate struct {
-		version [3]int
-		name    string
-	}
-	var candidates []candidate
-	suffix := "-" + runtime.GOOS + "-" + runtime.GOARCH
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		version, ok := parseEnvtestDirName(entry.Name(), suffix)
-		if !ok {
-			continue
-		}
-		dir := filepath.Join(root, entry.Name())
-		if !hasEnvtestBinaries(dir) {
-			continue
-		}
-		candidates = append(candidates, candidate{version: version, name: dir})
-	}
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("no installed envtest assets for %s/%s under %s", runtime.GOOS, runtime.GOARCH, root)
-	}
-	slices.SortFunc(candidates, func(a, b candidate) int {
-		return compareVersions(b.version, a.version)
-	})
-	return candidates[0].name, nil
-}
-
-// parseEnvtestDirName parses a "<major>.<minor>.<patch>-<os>-<arch>" assets directory name.
-// The platform suffix must match exactly, so a darwin install is never picked on linux.
-func parseEnvtestDirName(name, platformSuffix string) ([3]int, bool) {
-	var zero [3]int
-	if !strings.HasSuffix(name, platformSuffix) {
-		return zero, false
-	}
-	parts := strings.Split(strings.TrimSuffix(name, platformSuffix), ".")
-	if len(parts) != 3 {
-		return zero, false
-	}
-	var version [3]int
-	for i, part := range parts {
-		v, err := strconv.Atoi(part)
-		if err != nil || v < 0 {
-			return zero, false
-		}
-		version[i] = v
-	}
-	return version, true
-}
-
-func compareVersions(a, b [3]int) int {
-	for i := range a {
-		switch {
-		case a[i] > b[i]:
-			return 1
-		case a[i] < b[i]:
-			return -1
+		if entry.IsDir() {
+			return filepath.Join(basePath, entry.Name())
 		}
 	}
-	return 0
-}
-
-func hasEnvtestBinaries(dir string) bool {
-	for _, binary := range []string{"etcd", "kube-apiserver", "kubectl"} {
-		path := filepath.Join(dir, binary)
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
-			return false
-		}
-	}
-	return true
+	return ""
 }
 
 func cachedClaimNames(ctx context.Context, namespace string, matchingFields client.MatchingFields) []string {
