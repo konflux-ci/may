@@ -37,6 +37,8 @@ func StatusConditionReadyReason(runner maykonfluxcidevv1alpha1.Runner) string {
 	return c.Reason
 }
 
+// IsReadyConditionSet reports whether the Runner has a Ready condition, whatever its status.
+// Use IsReady to check that the Ready condition is true.
 func IsReadyConditionSet(runner maykonfluxcidevv1alpha1.Runner) bool {
 	return apimeta.FindStatusCondition(runner.Status.Conditions, ConditionTypeReady) != nil
 }
@@ -128,6 +130,9 @@ func IsInUseBy(r maykonfluxcidevv1alpha1.Runner, c maykonfluxcidevv1alpha1.Claim
 		r.Spec.InUseBy.Namespace == c.Namespace
 }
 
+// SetInUseBy reserves the Runner for the Claim and mirrors the Claim's tekton.dev/pipeline label onto it.
+// The label is copied as-is when the Claim carries it, including an empty value. When the Claim does not carry
+// it, any pipeline label already on the Runner is removed, so the Runner never reports a previous pipeline.
 func SetInUseBy(runner *maykonfluxcidevv1alpha1.Runner, claim maykonfluxcidevv1alpha1.Claim) {
 	// mirror the Claim's pipeline name label: copy it when present, drop a stale one otherwise
 	if pipeline, ok := claim.Labels[constants.PipelineLabel]; ok {

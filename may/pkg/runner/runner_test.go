@@ -23,8 +23,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
-	"github.com/konflux-ci/may/pkg/constants"
 )
+
+// tektonPipelineLabel is the label key Tekton puts on Pods. It is spelled out here, instead of using
+// constants.PipelineLabel, so the tests fail if that constant ever drifts from the key the claimer propagates.
+const tektonPipelineLabel = "tekton.dev/pipeline"
 
 // StatusConditionReadyReason verifies that the Ready condition's reason is returned, or "" when absent.
 var _ = Describe("StatusConditionReadyReason", func() {
@@ -87,7 +90,7 @@ var _ = Describe("IsNotReadyWithReason", func() {
 		Entry("false with the requested reason",
 			runnerWithReady(metav1.ConditionFalse, ConditionReasonCleaning), ConditionReasonCleaning, true),
 		Entry("false with a different reason",
-			runnerWithReady(metav1.ConditionFalse, ConditionReasonStopped), ConditionReasonCleaning, false),
+			runnerWithReady(metav1.ConditionFalse, ConditionReasonInitializing), ConditionReasonCleaning, false),
 		Entry("false with a case-different reason",
 			runnerWithReady(metav1.ConditionFalse, ConditionReasonCleaning), "cleaning", false),
 		Entry("true with the requested reason",
@@ -109,21 +112,11 @@ var _ = Describe("Reason predicates", func() {
 		Entry("IsCleaning: false with Cleaning",
 			IsCleaning, runnerWithReady(metav1.ConditionFalse, ConditionReasonCleaning), true),
 		Entry("IsCleaning: false with another reason",
-			IsCleaning, runnerWithReady(metav1.ConditionFalse, ConditionReasonStopped), false),
+			IsCleaning, runnerWithReady(metav1.ConditionFalse, ConditionReasonInitializing), false),
 		Entry("IsCleaning: true with Cleaning",
 			IsCleaning, runnerWithReady(metav1.ConditionTrue, ConditionReasonCleaning), false),
 		Entry("IsCleaning: condition absent",
 			IsCleaning, runnerWithConditions(), false),
-
-		// IsStopped
-		Entry("IsStopped: false with Stopped",
-			IsStopped, runnerWithReady(metav1.ConditionFalse, ConditionReasonStopped), true),
-		Entry("IsStopped: false with another reason",
-			IsStopped, runnerWithReady(metav1.ConditionFalse, ConditionReasonCleaning), false),
-		Entry("IsStopped: true with Stopped",
-			IsStopped, runnerWithReady(metav1.ConditionTrue, ConditionReasonStopped), false),
-		Entry("IsStopped: condition absent",
-			IsStopped, runnerWithConditions(), false),
 
 		// IsInitializing
 		Entry("IsInitializing: false with Initializing",
@@ -262,8 +255,8 @@ var _ = Describe("SetNotReady", func() {
 		It("should add a false condition with the given reason and message", func() {
 			r := runnerWithConditions()
 
-			Expect(SetNotReady(&r, ConditionReasonStopped, "instance stopped")).Should(BeTrue())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonStopped, "instance stopped")
+			Expect(SetNotReady(&r, ConditionReasonInitializing, "instance initializing")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "instance initializing")
 		})
 	})
 
@@ -271,24 +264,24 @@ var _ = Describe("SetNotReady", func() {
 		It("should replace a true Ready condition", func() {
 			r := runnerWithReady(metav1.ConditionTrue, ConditionReasonReady)
 
-			Expect(SetNotReady(&r, ConditionReasonStopped, "instance stopped")).Should(BeTrue())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonStopped, "instance stopped")
+			Expect(SetNotReady(&r, ConditionReasonInitializing, "instance initializing")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "instance initializing")
 		})
 
 		It("should report a change and update the message when only the message differs", func() {
-			r := runnerNotReady(ConditionReasonStopped, "old message")
+			r := runnerNotReady(ConditionReasonInitializing, "old message")
 
-			Expect(SetNotReady(&r, ConditionReasonStopped, "new message")).Should(BeTrue())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonStopped, "new message")
+			Expect(SetNotReady(&r, ConditionReasonInitializing, "new message")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "new message")
 		})
 	})
 
 	When("the Ready condition already matches", func() {
 		It("should report no change and keep a single condition", func() {
-			r := runnerNotReady(ConditionReasonStopped, "instance stopped")
+			r := runnerNotReady(ConditionReasonInitializing, "instance initializing")
 
-			Expect(SetNotReady(&r, ConditionReasonStopped, "instance stopped")).Should(BeFalse())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonStopped, "instance stopped")
+			Expect(SetNotReady(&r, ConditionReasonInitializing, "instance initializing")).Should(BeFalse())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "instance initializing")
 		})
 	})
 })
@@ -332,7 +325,7 @@ var _ = Describe("SetInUseBy", func() {
 
 			SetInUseBy(&r, c)
 
-			Expect(r.Labels).Should(HaveKeyWithValue(constants.PipelineLabel, "build-pipeline"))
+			Expect(r.Labels).Should(HaveKeyWithValue(tektonPipelineLabel, "build-pipeline"))
 			Expect(r.Spec.InUseBy).Should(Equal(claimRef("claim-1", "tenant-ns")))
 		})
 
@@ -343,7 +336,7 @@ var _ = Describe("SetInUseBy", func() {
 			SetInUseBy(&r, c)
 
 			Expect(r.Labels).Should(HaveKeyWithValue("app", "may"))
-			Expect(r.Labels).Should(HaveKeyWithValue(constants.PipelineLabel, "build-pipeline"))
+			Expect(r.Labels).Should(HaveKeyWithValue(tektonPipelineLabel, "build-pipeline"))
 		})
 	})
 
@@ -354,7 +347,7 @@ var _ = Describe("SetInUseBy", func() {
 
 			SetInUseBy(&r, c)
 
-			Expect(r.Labels).Should(HaveKeyWithValue(constants.PipelineLabel, "new-pipeline"))
+			Expect(r.Labels).Should(HaveKeyWithValue(tektonPipelineLabel, "new-pipeline"))
 		})
 
 		It("should replace an existing reservation", func() {
@@ -374,17 +367,17 @@ var _ = Describe("SetInUseBy", func() {
 
 			SetInUseBy(&r, c)
 
-			Expect(r.Labels).ShouldNot(HaveKey(constants.PipelineLabel))
+			Expect(r.Labels).ShouldNot(HaveKey(tektonPipelineLabel))
 			Expect(r.Spec.InUseBy).Should(Equal(claimRef("claim-1", "tenant-ns")))
 		})
 
 		It("should drop a stale pipeline label and keep unrelated labels", func() {
-			r := runnerWithLabels(map[string]string{"app": "may", constants.PipelineLabel: "old-pipeline"})
+			r := runnerWithLabels(map[string]string{"app": "may", tektonPipelineLabel: "old-pipeline"})
 			c := claimWithMeta("claim-1", "tenant-ns", nil)
 
 			SetInUseBy(&r, c)
 
-			Expect(r.Labels).ShouldNot(HaveKey(constants.PipelineLabel))
+			Expect(r.Labels).ShouldNot(HaveKey(tektonPipelineLabel))
 			Expect(r.Labels).Should(HaveKeyWithValue("app", "may"))
 		})
 	})
@@ -396,7 +389,7 @@ var _ = Describe("SetInUseBy", func() {
 
 			SetInUseBy(&r, c)
 
-			Expect(r.Labels).Should(HaveKeyWithValue(constants.PipelineLabel, ""))
+			Expect(r.Labels).Should(HaveKeyWithValue(tektonPipelineLabel, ""))
 		})
 	})
 })
@@ -558,7 +551,7 @@ func claimWithMeta(name, namespace string, labels map[string]string) maykonfluxc
 
 // pipelineLabels returns a label set holding only the pipeline label with the given value.
 func pipelineLabels(pipeline string) map[string]string {
-	return map[string]string{constants.PipelineLabel: pipeline}
+	return map[string]string{tektonPipelineLabel: pipeline}
 }
 
 // expectSingleReadyCondition asserts that r has exactly one Ready condition with the given status, reason, and message.
