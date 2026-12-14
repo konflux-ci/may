@@ -37,9 +37,7 @@ func StatusConditionReadyReason(runner maykonfluxcidevv1alpha1.Runner) string {
 	return c.Reason
 }
 
-// IsReadyConditionSet reports whether the Runner has a Ready condition, whatever its status.
-// Use IsReady to check that the Ready condition is true.
-func IsReadyConditionSet(runner maykonfluxcidevv1alpha1.Runner) bool {
+func IsReadySet(runner maykonfluxcidevv1alpha1.Runner) bool {
 	return apimeta.FindStatusCondition(runner.Status.Conditions, ConditionTypeReady) != nil
 }
 

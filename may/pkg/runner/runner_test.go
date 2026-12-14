@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
@@ -47,11 +48,11 @@ var _ = Describe("StatusConditionReadyReason", func() {
 	)
 })
 
-// IsReadyConditionSet verifies that the presence of the Ready condition is detected regardless of status.
-var _ = Describe("IsReadyConditionSet", func() {
+// IsReadySet verifies that the presence of the Ready condition is detected regardless of status.
+var _ = Describe("IsReadySet", func() {
 	DescribeTable("reports whether the Ready condition is present",
 		func(r maykonfluxcidevv1alpha1.Runner, expected bool) {
-			Expect(IsReadyConditionSet(r)).Should(Equal(expected))
+			Expect(IsReadySet(r)).Should(Equal(expected))
 		},
 		Entry("Ready condition is true",
 			runnerWithReady(metav1.ConditionTrue, ConditionReasonReady), true),
@@ -242,9 +243,13 @@ var _ = Describe("SetReady", func() {
 
 			Expect(SetReady(&r)).Should(BeTrue())
 			Expect(r.Status.Conditions).Should(HaveLen(2))
-			Expect(r.Status.Conditions[0]).Should(Equal(other))
-			Expect(r.Status.Conditions[1].Type).Should(Equal(ConditionTypeReady))
-			Expect(r.Status.Conditions[1].Status).Should(Equal(metav1.ConditionTrue))
+			Expect(r.Status.Conditions).Should(ContainElement(other))
+			ready := apimeta.FindStatusCondition(r.Status.Conditions, ConditionTypeReady)
+			Expect(ready).Should(Not(BeNil()), "Ready condition should exist")
+			Expect(ready).Should(HaveField("Type", Equal(ConditionTypeReady)), "Ready condition type")
+			Expect(ready).Should(HaveField("Status", Equal(metav1.ConditionTrue)), "Ready condition status is True")
+			Expect(ready).Should(HaveField("Reason", Equal(ConditionReasonReady)), "Ready condition reason")
+			Expect(ready).Should(HaveField("Message", Equal("Ready")), "Ready condition message")
 		})
 	})
 })
