@@ -102,7 +102,7 @@ func (r *RunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 
 	switch {
-	case !runner.IsReadySet(u):
+	case !runner.IsReadyConditionSet(u):
 		// runner is new, let's start the Initialization procedure
 		runner.SetNotReadyInitializing(&u)
 		l.Info("initializing runner", "status", u.Status)
