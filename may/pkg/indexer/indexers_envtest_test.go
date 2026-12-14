@@ -70,7 +70,7 @@ var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 })
 
-var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label("envtest"), func() {
+var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, ContinueOnFailure, Label("envtest"), func() {
 	var nsA, nsB *corev1.Namespace
 
 	BeforeAll(func(ctx context.Context) {
@@ -144,10 +144,8 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 			syncCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
 			g.Expect(k8sClientCache.WaitForCacheSync(syncCtx)).Should(BeTrue())
-		}).WithTimeout(1 * time.Minute).Should(Succeed())
-	})
+		}).WithContext(ctx).WithTimeout(1 * time.Minute).Should(Succeed())
 
-	BeforeEach(func(ctx context.Context) {
 		nsA = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "indexer-a-"}}
 		nsB = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "indexer-b-"}}
 		Expect(k8sClient.Create(ctx, nsA)).Should(Succeed())
@@ -169,6 +167,12 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 		createClaim(ctx, nsA.Name, "scheduled-a", metav1.ConditionTrue, claim.ConditionReasonScheduled)
 		createClaim(ctx, nsA.Name, "unclaimable-a", metav1.ConditionFalse, claim.ConditionReasonUnclaimable)
 		createClaim(ctx, nsB.Name, "pending-b", metav1.ConditionFalse, claim.ConditionReasonPending)
+
+		// Cross-namespace fixtures: every nsA expectation must fail if the namespace
+		// filter is dropped from the cachedRunnerNames list call.
+		createRunner(ctx, nsB.Name, "free-ready-ns-b", metav1.ConditionTrue, runner.ConditionReasonReady, nil)
+		createRunner(ctx, nsB.Name, "reserved-b-ns-b", metav1.ConditionTrue, runner.ConditionReasonReady,
+			&maykonfluxcidevv1alpha1.ClaimReference{Name: "claim-b", Namespace: nsB.Name})
 	})
 
 	When("listing free Ready Runners with the scheduler's field selector", func() {
@@ -178,7 +182,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 					runner.FieldSpecInUseBy:   runner.FieldSpecInUseByValueNotReserved,
 					runner.FieldIsStatusReady: "true",
 				})).Should(ConsistOf("free-ready"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
@@ -188,7 +192,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldSpecInUseBy: runner.FieldSpecInUseByValueReserved,
 				})).Should(ConsistOf("reserved-a-ns-a", "reserved-a-ns-b", "reserved-b-ns-a"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
@@ -209,14 +213,14 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 					runner.FieldSpecInUseByName:      "claim-b",
 					runner.FieldSpecInUseByNamespace: nsA.Name,
 				})).Should(ConsistOf("reserved-b-ns-a"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
 	When("listing Claims by Claimed reason", func() {
 		It("should return the pending Claims in the namespace", func(ctx context.Context) {
 			Eventually(func(g Gomega) {
-				g.Expect(cachedClaimNames(ctx, nsA.Name, client.MatchingFields{
+				g.Expect(cachedClaimKeysInNamespace(ctx, nsA.Name, client.MatchingFields{
 					claim.FieldStatusConditionClaimed: claim.ConditionReasonPending,
 				})).Should(ConsistOf(nsA.Name + "/pending-a"))
 			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
@@ -224,18 +228,18 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 
 		It("should return the scheduled Claims in the namespace", func(ctx context.Context) {
 			Eventually(func(g Gomega) {
-				g.Expect(cachedClaimNames(ctx, nsA.Name, client.MatchingFields{
+				g.Expect(cachedClaimKeysInNamespace(ctx, nsA.Name, client.MatchingFields{
 					claim.FieldStatusConditionClaimed: claim.ConditionReasonScheduled,
 				})).Should(ConsistOf(nsA.Name + "/scheduled-a"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 
 		It("should return the unclaimable Claims in the namespace", func(ctx context.Context) {
 			Eventually(func(g Gomega) {
-				g.Expect(cachedClaimNames(ctx, nsA.Name, client.MatchingFields{
+				g.Expect(cachedClaimKeysInNamespace(ctx, nsA.Name, client.MatchingFields{
 					claim.FieldStatusConditionClaimed: claim.ConditionReasonUnclaimable,
 				})).Should(ConsistOf(nsA.Name + "/unclaimable-a"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 
 		It("should return the pending Claims across all namespaces", func(ctx context.Context) {
@@ -244,7 +248,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 				g.Expect(cachedClaimKeysInNamespaces(ctx, namespaces, client.MatchingFields{
 					claim.FieldStatusConditionClaimed: claim.ConditionReasonPending,
 				})).Should(ConsistOf(nsA.Name+"/pending-a", nsB.Name+"/pending-b"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
@@ -262,7 +266,7 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldStatusReady: runner.ConditionReasonCleaning,
 				})).Should(ConsistOf("free-cleaning"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
@@ -276,15 +280,15 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Label
 				g.Expect(cachedRunnerNames(ctx, nsA.Name, client.MatchingFields{
 					runner.FieldIsStatusReady: "false",
 				})).Should(ConsistOf("free-init", "free-cleaning", "free-unknown", "free-false-ready"))
-			}).WithTimeout(10 * time.Second).Should(Succeed())
+			}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 		})
 	})
 
 })
 
 // cachedClaimKeysInNamespaces lists cluster-wide with matchingFields and returns only keys in the requested
-// namespaces. The empty namespace exercises the cache's cluster-wide lookup; the local filter keeps the exact
-// assertion independent of fixtures left by other specs.
+// namespaces. The local filter keeps the exact assertion scoped to these specs' fixtures, independent of
+// any other objects that may exist in the shared control plane.
 func cachedClaimKeysInNamespaces(
 	ctx context.Context,
 	namespaces []string,
@@ -396,7 +400,7 @@ func waitForCachedRunner(ctx context.Context, key client.ObjectKey, wantReason s
 		r := &maykonfluxcidevv1alpha1.Runner{}
 		g.Expect(k8sCachedClient.Get(ctx, key, r)).Should(Succeed())
 		g.Expect(runner.StatusConditionReadyReason(*r)).Should(Equal(wantReason))
-	}).WithTimeout(10 * time.Second).Should(Succeed())
+	}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 }
 
 // waitForCachedClaim blocks until the cache has observed the Claim with the expected Claimed reason.
@@ -407,7 +411,7 @@ func waitForCachedClaim(ctx context.Context, key client.ObjectKey, wantReason st
 		c := &maykonfluxcidevv1alpha1.Claim{}
 		g.Expect(k8sCachedClient.Get(ctx, key, c)).Should(Succeed())
 		g.Expect(claim.ClaimedConditionReason(*c)).Should(Equal(wantReason))
-	}).WithTimeout(10 * time.Second).Should(Succeed())
+	}).WithContext(ctx).WithTimeout(10 * time.Second).Should(Succeed())
 }
 
 func cachedRunnerNames(ctx context.Context, namespace string, matchingFields client.MatchingFields) []string {
@@ -445,7 +449,7 @@ func getFirstFoundEnvTestBinaryDir() string {
 	return ""
 }
 
-func cachedClaimNames(ctx context.Context, namespace string, matchingFields client.MatchingFields) []string {
+func cachedClaimKeysInNamespace(ctx context.Context, namespace string, matchingFields client.MatchingFields) []string {
 	GinkgoHelper()
 
 	list := &maykonfluxcidevv1alpha1.ClaimList{}
