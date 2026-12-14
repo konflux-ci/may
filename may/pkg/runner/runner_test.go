@@ -264,15 +264,22 @@ var _ = Describe("SetNotReady", func() {
 		It("should replace a true Ready condition", func() {
 			r := runnerWithReady(metav1.ConditionTrue, ConditionReasonReady)
 
-			Expect(SetNotReady(&r, ConditionReasonInitializing, "instance initializing")).Should(BeTrue())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "instance initializing")
+			Expect(SetNotReady(&r, ConditionReasonCleaning, "instance cleaning")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonCleaning, "instance cleaning")
 		})
 
 		It("should report a change and update the message when only the message differs", func() {
-			r := runnerNotReady(ConditionReasonInitializing, "old message")
+			r := runnerNotReady(ConditionReasonCleaning, "old message")
 
-			Expect(SetNotReady(&r, ConditionReasonInitializing, "new message")).Should(BeTrue())
-			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonInitializing, "new message")
+			Expect(SetNotReady(&r, ConditionReasonCleaning, "new message")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonCleaning, "new message")
+		})
+
+		It("should report a change and update the reason when only the reason differs", func() {
+			r := runnerNotReady(ConditionReasonInitializing, "instance busy")
+
+			Expect(SetNotReady(&r, ConditionReasonCleaning, "instance busy")).Should(BeTrue())
+			expectSingleReadyCondition(r, metav1.ConditionFalse, ConditionReasonCleaning, "instance busy")
 		})
 	})
 
