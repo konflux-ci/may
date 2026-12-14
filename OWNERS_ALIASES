@@ -1,4 +1,9 @@
 aliases:
+    kips-team:
+        - filariow
+        - hareldev
+        - meyrevived
+        - mshaposhnik
     konflux-infra-team:
         - celeztyne
         - enkeefe00
@@ -15,4 +20,3 @@ aliases:
         - oswcab
         - sadlerap
         - vsokolen-redhat
-        - wbrefvem

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package provisioner
+package statichost
 
 import (
 	"context"
@@ -113,8 +113,7 @@ func (r *StaticHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, r.ensureHostIsDraining(ctx, h, rr)
 
 	case maykonfluxcidevv1alpha1.HostActualStateDrained:
-		// TODO(@konflux-ci): ensure all runners were deleted
-		panic("not implemented")
+		return ctrl.Result{}, r.ensureHostIsDrained(ctx, rr)
 
 	default:
 		l.Info("invalid status: skipping reconciliation", "status", *h.Status.State)
@@ -139,21 +138,41 @@ func (r *StaticHostReconciler) ensureHostIsDraining(
 	l := logf.FromContext(ctx).WithValues("host", client.ObjectKeyFromObject(&host))
 	errs := []error{}
 
+	// if we have no runners, move to the drained state
+	if len(runners.Items) == 0 {
+		host.Status.State = new(maykonfluxcidevv1alpha1.HostActualStateDrained)
+		return r.Status().Update(ctx, &host)
+	}
+
+	// otherwise, delete all runners that aren't in use and aren't already
+	// marked for deletion
 	for _, ru := range runners.Items {
-		if ru.Spec.InUseBy != nil {
+		if ru.Spec.InUseBy != nil || !ru.DeletionTimestamp.IsZero() {
 			continue
 		}
 
 		err := r.Delete(ctx, &ru)
 		if kerrors.IsNotFound(err) {
+			// the runner got deleted between when we listed runners and when
+			// we started processing them, so consider it deleted for the
+			// purposes of moving into the `Drained` state
 			continue
-		}
-		if err != nil {
+		} else if err != nil {
 			l.Error(err, "failed to delete runner", "runner", client.ObjectKeyFromObject(&ru))
 			errs = append(errs, err)
 			continue
 		}
+
 		runnersDeleted.Inc()
+	}
+
+	return errors.Join(errs...)
+}
+
+func (r *StaticHostReconciler) ensureHostIsDrained(ctx context.Context, rr maykonfluxcidevv1alpha1.RunnerList) error {
+	errs := make([]error, 0, len(rr.Items))
+	for _, obj := range rr.Items {
+		errs = append(errs, r.Delete(ctx, &obj))
 	}
 
 	return errors.Join(errs...)
@@ -167,22 +186,20 @@ func (r *StaticHostReconciler) ensureRunnersInfoIsInStatus(ctx context.Context, 
 
 func (r *StaticHostReconciler) ensureReadyRunnersAreInStatus(ctx context.Context, h maykonfluxcidevv1alpha1.StaticHost, rr maykonfluxcidevv1alpha1.RunnerList) (bool, error) {
 	ready := 0
-	stopped := 0
 	for _, u := range rr.Items {
-		switch {
-		case runner.IsReady(u):
+		if runner.IsReady(u) {
 			ready++
-		case runner.IsStopped(u):
-			stopped++
 		}
 	}
+
+	notReady := len(rr.Items) - ready
 	// check if already up to date
-	if ready == h.Status.Runners.Ready && stopped == h.Status.Runners.Stopped {
+	if ready == h.Status.Runners.Ready && notReady == h.Status.Runners.NotReady {
 		return false, nil
 	}
 
 	h.Status.Runners.Ready = ready
-	h.Status.Runners.Stopped = stopped
+	h.Status.Runners.NotReady = notReady
 	return true, r.Status().Update(ctx, &h)
 }
 

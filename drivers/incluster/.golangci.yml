@@ -32,11 +32,15 @@ linters:
     generated: lax
     rules:
       - linters:
+          - goconst
+        path: _test\.go
+      - linters:
           - lll
         path: api/*
       - linters:
           - dupl
           - lll
+          - goconst
         path: internal/*
     paths:
       - third_party$

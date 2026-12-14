@@ -44,6 +44,14 @@ import (
 	"github.com/konflux-ci/may/pkg/runner"
 )
 
+// runnerTypeLabel returns the runner-type label value, or "unknown" if unset.
+func runnerTypeLabel(u maykonfluxcidevv1alpha1.Runner) string {
+	if runnerType, ok := u.Labels[constants.RunnerTypeLabel]; ok {
+		return runnerType
+	}
+	return "unknown"
+}
+
 // RunnerReconciler reconciles a Runner object
 type RunnerReconciler struct {
 	client.Client
@@ -111,7 +119,7 @@ func (r *RunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			return ctrl.Result{}, err
 		}
 
-		runnerInitialized.Inc()
+		runnerInitialized.WithLabelValues(runnerTypeLabel(u), "success").Inc()
 		return ctrl.Result{}, nil
 
 	case runner.IsReady(u):
@@ -132,15 +140,11 @@ func (r *RunnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		// Nothing to do, just wait to be reserved
 		return ctrl.Result{}, nil
 
-	case runner.IsStopped(u):
+	default:
 		// if Queue was requested, ensure the ClusterQueue is stopped
 		if u.Spec.Queue != nil {
 			return ctrl.Result{}, r.ensureClusterQueueIsStopped(ctx, u)
 		}
-		return ctrl.Result{}, nil
-
-	default:
-		l.Info("unexpected status", "status", u.Status)
 		return ctrl.Result{}, nil
 	}
 }
@@ -171,8 +175,12 @@ func (r *RunnerReconciler) ensureRunnerIsProvisioned(ctx context.Context, u mayk
 			switch s.Phase {
 			// provisioning failed, let's propagate the error
 			case corev1.PodFailed:
-				if runner.SetNotReadyFailed(&u, fmt.Sprintf("provisioning hook's pod '%s' failed with message: %s", s.Pod, s.PodMessage)) {
-					return false, r.Status().Update(ctx, &u)
+				if runner.SetNotReadyInitializationFailed(&u, fmt.Sprintf("provisioning hook's pod '%s' failed with message: %s", s.Pod, s.PodMessage)) {
+					if err := r.Status().Update(ctx, &u); err != nil {
+						return false, err
+					}
+					runnerInitialized.WithLabelValues(runnerTypeLabel(u), "failure").Inc()
+					return false, nil
 				}
 
 			case corev1.PodSucceeded:

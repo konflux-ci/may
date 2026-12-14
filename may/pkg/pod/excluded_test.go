@@ -17,24 +17,18 @@ limitations under the License.
 package pod
 
 import (
-	"testing"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-func TestPod(t *testing.T) {
-	RegisterFailHandler(Fail)
-	RunSpecs(t, "Pod Suite")
-}
-
 var _ = Describe("IsExcludedFlavor", func() {
 	DescribeTable("correctly identifies excluded flavors",
 		func(flavor string, expected bool) {
-			Expect(IsExcludedFlavor(flavor)).To(Equal(expected))
+			Expect(IsExcludedFlavor(flavor)).Should(Equal(expected))
 		},
 		Entry("localhost is excluded", "localhost", true),
 		Entry("local is excluded", "local", true),
+		Entry("linux-x86-64 is excluded", "linux-x86-64", true),
 		Entry("aws-linux-amd64 is not excluded", "aws-linux-amd64", false),
 		Entry("aws-linux-arm64 is not excluded", "aws-linux-arm64", false),
 		Entry("empty string is not excluded", "", false),

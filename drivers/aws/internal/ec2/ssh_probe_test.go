@@ -1,5 +1,5 @@
 /*
-Copyright 2025.
+Copyright 2026.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -14,19 +14,25 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package provisioner
+package ec2
 
 import (
+	"context"
+	"net"
+
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("DynamicHostGarbageCollector Controller", func() {
-	Context("When reconciling a resource", func() {
-
-		It("should successfully reconcile the resource", func() {
-
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
-	})
+var _ = Describe("SSHPortOpen", func() {
+	DescribeTable("returns a wrapped error when the SSH port is unreachable",
+		func(ctx context.Context, host string) {
+			err := SSHPortOpen(ctx, host)
+			Expect(err).Should(MatchError(
+				HavePrefix("ssh probe to " + net.JoinHostPort(host, sshPort) + ": "),
+			))
+		},
+		Entry("invalid IP address", "999.999.999.999"),
+		Entry("invalid hostname", "not-a-host"),
+	)
 })

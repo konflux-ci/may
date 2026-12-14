@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package provisioner
+package dynamichost
 
 import (
 	"context"
@@ -32,7 +32,7 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 )
 
-var _ = Describe("DynamicHost Controller", func() {
+var _ = Describe("DynamicHostAutoscaler Controller", func() {
 	Context("When reconciling a resource", func() {
 		const resourceName = "test-resource"
 
@@ -42,29 +42,35 @@ var _ = Describe("DynamicHost Controller", func() {
 			Name:      resourceName,
 			Namespace: "default", // TODO(user):Modify as needed
 		}
-		dynamichost := &maykonfluxcidevv1alpha1.DynamicHost{}
+		dynamichostautoscaler := &maykonfluxcidevv1alpha1.DynamicHostAutoscaler{}
 
 		BeforeEach(func() {
-			By("creating the custom resource for the Kind DynamicHost")
-			err := k8sClient.Get(ctx, typeNamespacedName, dynamichost)
+			By("creating the custom resource for the Kind DynamicHostAutoscaler")
+			err := k8sClient.Get(ctx, typeNamespacedName, dynamichostautoscaler)
 			if err != nil && errors.IsNotFound(err) {
-				resource := &maykonfluxcidevv1alpha1.DynamicHost{
+				resource := &maykonfluxcidevv1alpha1.DynamicHostAutoscaler{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      resourceName,
 						Namespace: "default",
 					},
-					Spec: maykonfluxcidevv1alpha1.DynamicHostSpec{
-						HostCoreSpec: maykonfluxcidevv1alpha1.HostCoreSpec{
-							Flavor: "flavor",
-							Status: maykonfluxcidevv1alpha1.HostStatusPending,
-						},
-						Runner: maykonfluxcidevv1alpha1.HostSpecRunner{
-							Hooks: nil,
-							Resources: v1.ResourceList{
-								v1.ResourceCPU: resource.MustParse("1"),
+					Spec: maykonfluxcidevv1alpha1.DynamicHostAutoscalerSpec{
+						Flavor: "flavor",
+						Template: maykonfluxcidevv1alpha1.DynamicHostTemplate{
+							Spec: maykonfluxcidevv1alpha1.DynamicHostSpec{
+								HostCoreSpec: maykonfluxcidevv1alpha1.HostCoreSpec{
+									Flavor: "flavor",
+									Status: maykonfluxcidevv1alpha1.HostStatusPending,
+								},
+								Runner: maykonfluxcidevv1alpha1.HostSpecRunner{
+									Hooks: nil,
+									Resources: v1.ResourceList{
+										v1.ResourceCPU: resource.MustParse("1"),
+									},
+								},
 							},
 						},
 					},
+					// TODO(user): Specify other spec details if needed.
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
@@ -72,16 +78,16 @@ var _ = Describe("DynamicHost Controller", func() {
 
 		AfterEach(func() {
 			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &maykonfluxcidevv1alpha1.DynamicHost{}
+			resource := &maykonfluxcidevv1alpha1.DynamicHostAutoscaler{}
 			err := k8sClient.Get(ctx, typeNamespacedName, resource)
 			Expect(err).NotTo(HaveOccurred())
 
-			By("Cleanup the specific resource instance DynamicHost")
+			By("Cleanup the specific resource instance DynamicHostAutoscaler")
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
-			controllerReconciler := &DynamicHostReconciler{
+			controllerReconciler := &DynamicHostAutoscalerReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
 			}
