@@ -84,13 +84,11 @@ var _ = Describe("SetupFieldIndexers with a cache-backed client", Ordered, Conti
 			_ = os.Unsetenv("KUBEBUILDER_ASSETS")
 		}
 
-		useExistingCluster := false
-
 		testEnv = &envtest.Environment{
 			CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
 			ErrorIfCRDPathMissing: true,
 			// Never write fixtures to a caller-provided cluster; always stand up a local control plane.
-			UseExistingCluster: &useExistingCluster,
+			UseExistingCluster: new(false),
 		}
 		if dir := getFirstFoundEnvTestBinaryDir(); dir != "" {
 			testEnv.BinaryAssetsDirectory = dir
