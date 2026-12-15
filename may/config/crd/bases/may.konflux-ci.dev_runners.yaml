@@ -17428,6 +17428,9 @@ spec:
                     type: array
                 type: object
               inUseBy:
+                description: |-
+                  ClaimReference represents a Claim Reference. It has enough information to retrieve claim
+                  in any namespace
                 properties:
                   name:
                     type: string
@@ -17437,6 +17440,7 @@ spec:
                 - name
                 - namespace
                 type: object
+                x-kubernetes-map-type: atomic
                 x-kubernetes-validations:
                 - message: Value is immutable
                   rule: self == oldSelf

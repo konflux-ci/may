@@ -103,8 +103,13 @@ type RunnerHookStatus struct {
 	DeletionTimestamp *metav1.Time `json:"deletionTimestamp"`
 }
 
+// ClaimReference represents a Claim Reference. It has enough information to retrieve claim
+// in any namespace
+// +structType=atomic
 type ClaimReference struct {
-	Name      string `json:"name"`
+	// +kubebuilder:validation:required
+	Name string `json:"name"`
+	// +kubebuilder:validation:required
 	Namespace string `json:"namespace"`
 }
 
