@@ -48,11 +48,11 @@ var _ = Describe("StatusConditionReadyReason", func() {
 	)
 })
 
-// IsReadySet verifies that the presence of the Ready condition is detected regardless of status.
-var _ = Describe("IsReadySet", func() {
+// IsReadyConditionSet verifies that the presence of the Ready condition is detected regardless of status.
+var _ = Describe("IsReadyConditionSet", func() {
 	DescribeTable("reports whether the Ready condition is present",
 		func(r maykonfluxcidevv1alpha1.Runner, expected bool) {
-			Expect(IsReadySet(r)).Should(Equal(expected))
+			Expect(IsReadyConditionSet(r)).Should(Equal(expected))
 		},
 		Entry("Ready condition is true",
 			runnerWithReady(metav1.ConditionTrue, ConditionReasonReady), true),
@@ -245,11 +245,15 @@ var _ = Describe("SetReady", func() {
 			Expect(r.Status.Conditions).Should(HaveLen(2))
 			Expect(r.Status.Conditions).Should(ContainElement(other))
 			ready := apimeta.FindStatusCondition(r.Status.Conditions, ConditionTypeReady)
-			Expect(ready).Should(Not(BeNil()), "Ready condition should exist")
-			Expect(ready).Should(HaveField("Type", Equal(ConditionTypeReady)), "Ready condition type")
-			Expect(ready).Should(HaveField("Status", Equal(metav1.ConditionTrue)), "Ready condition status is True")
-			Expect(ready).Should(HaveField("Reason", Equal(ConditionReasonReady)), "Ready condition reason")
-			Expect(ready).Should(HaveField("Message", Equal("Ready")), "Ready condition message")
+			Expect(ready).ShouldNot(BeNil(), "Ready condition should exist")
+			typeOf := func(c *metav1.Condition) string { return c.Type }
+			statusOf := func(c *metav1.Condition) metav1.ConditionStatus { return c.Status }
+			reasonOf := func(c *metav1.Condition) string { return c.Reason }
+			messageOf := func(c *metav1.Condition) string { return c.Message }
+			Expect(ready).Should(WithTransform(typeOf, Equal(ConditionTypeReady)), "Ready condition type")
+			Expect(ready).Should(WithTransform(statusOf, Equal(metav1.ConditionTrue)), "Ready condition status is True")
+			Expect(ready).Should(WithTransform(reasonOf, Equal(ConditionReasonReady)), "Ready condition reason")
+			Expect(ready).Should(WithTransform(messageOf, Equal("Ready")), "Ready condition message")
 		})
 	})
 })
