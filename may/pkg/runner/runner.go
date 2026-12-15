@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
+	"github.com/konflux-ci/may/pkg/constants"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -127,12 +128,19 @@ func IsInUseBy(r maykonfluxcidevv1alpha1.Runner, c maykonfluxcidevv1alpha1.Claim
 		r.Spec.InUseBy.Namespace == c.Namespace
 }
 
+// SetInUseBy reserves the Runner for the Claim and mirrors the Claim's tekton.dev/pipeline label onto it.
+// The label is copied as-is when the Claim carries it, including an empty value. When the Claim does not carry
+// it, any pipeline label already on the Runner is removed, so the Runner never reports a previous pipeline.
 func SetInUseBy(runner *maykonfluxcidevv1alpha1.Runner, claim maykonfluxcidevv1alpha1.Claim) {
-	// propagate pipeline name label
-	if runner.Labels == nil {
-		runner.Labels = map[string]string{}
+	// mirror the Claim's pipeline name label: copy it when present, drop a stale one otherwise
+	if pipeline, ok := claim.Labels[constants.PipelineLabel]; ok {
+		if runner.Labels == nil {
+			runner.Labels = map[string]string{}
+		}
+		runner.Labels[constants.PipelineLabel] = pipeline
+	} else {
+		delete(runner.Labels, constants.PipelineLabel)
 	}
-	runner.Labels["tekton.dev/pipeline"] = claim.Labels["tekton.dev/pipeline"]
 
 	// set inUseBy
 	runner.Spec.InUseBy = &maykonfluxcidevv1alpha1.ClaimReference{
