@@ -18,6 +18,7 @@ package generic
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -109,8 +110,8 @@ func (r *genericHostReconciler[O, E, T]) Reconcile(ctx context.Context, req ctrl
 		return r.ensurePending(ctx, h)
 	case maykonfluxcidevv1alpha1.HostStatusReady:
 		return r.ensureReady(ctx, h)
-	case maykonfluxcidevv1alpha1.HostStatusDrained:
-		panic("to be implemented")
+	case maykonfluxcidevv1alpha1.HostStatusDrain:
+		return ctrl.Result{}, fmt.Errorf("drain status is not yet supported by the generic driver for host %s/%s", h.GetNamespace(), h.GetName())
 	default:
 		return ctrl.Result{}, nil
 	}
