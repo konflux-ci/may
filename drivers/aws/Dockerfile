@@ -6,6 +6,7 @@ ARG ENABLE_COVERAGE=false
 
 WORKDIR /workspace/may/
 COPY may/api api
+COPY may/pkg pkg
 COPY may/go.mod may/go.sum ./
 
 WORKDIR /workspace/drivers/aws/
