@@ -46,8 +46,10 @@ var _ = Describe("RunnerBinder Controller", func() {
 		Expect(k8sClient.Create(ctx, ns)).Should(Succeed())
 
 		reconciler = &RunnerBinderReconciler{
-			Client: k8sClient,
-			Scheme: scheme.Scheme,
+			Client:    k8sClient,
+			APIReader: k8sClient,
+			Namespace: "may-system",
+			Scheme:    scheme.Scheme,
 		}
 	})
 
