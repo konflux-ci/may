@@ -24,12 +24,15 @@ import (
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
+	corev1 "k8s.io/api/core/v1"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -68,6 +71,7 @@ func main() {
 	namespace := os.Getenv("WATCH_NAMESPACE")
 	if namespace == "" {
 		setupLog.Error(fmt.Errorf("WATCH_NAMESPACE is not set"), "missing required environment variable")
+		os.Exit(1)
 	}
 
 	var metricsAddr string
@@ -188,6 +192,15 @@ func main() {
 		// if you are doing or is intended to do any operation such as perform cleanups
 		// after the manager stops then its usage might be unsafe.
 		// LeaderElectionReleaseOnCancel: true,
+		Cache: cache.Options{
+			ByObject: map[client.Object]cache.ByObject{
+				&corev1.Secret{}: {
+					Namespaces: map[string]cache.Config{
+						namespace: {},
+					},
+				},
+			},
+		},
 	})
 	if err != nil {
 		setupLog.Error(err, "unable to start manager")
@@ -202,7 +215,7 @@ func main() {
 		setupLog.Error(err, "unable to setup provisioner")
 		os.Exit(1)
 	}
-	if err := binder.SetupWithManager(mgr, setupLog); err != nil {
+	if err := binder.SetupWithManager(mgr, setupLog, namespace); err != nil {
 		setupLog.Error(err, "unable to setup binder")
 		os.Exit(1)
 	}
