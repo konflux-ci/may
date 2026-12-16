@@ -9,7 +9,7 @@ require (
 	github.com/aws/smithy-go v1.27.3
 	github.com/go-logr/logr v1.4.4
 	github.com/konflux-ci/coverport/instrumentation/go v0.0.0-20260415131407-3607d12111f8
-	github.com/konflux-ci/may v0.0.0-20261008161118-813e29cc7336
+	github.com/konflux-ci/may v0.0.0-00010101000000-000000000000
 	github.com/onsi/ginkgo/v2 v2.28.1
 	github.com/onsi/gomega v1.39.1
 	k8s.io/apimachinery v0.35.4
