@@ -58,8 +58,7 @@ type RunnerReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=create;get;list;watch
-// +kubebuilder:rbac:groups="",resources=pods,verbs=create;delete;deletecollection
+// +kubebuilder:rbac:groups="",resources=pods,namespace=system,verbs=create
 // +kubebuilder:rbac:groups=kueue.x-k8s.io,resources=clusterqueues,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=claims,verbs=get;list;watch
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=runners,verbs=get;list;watch;create;update;patch;delete

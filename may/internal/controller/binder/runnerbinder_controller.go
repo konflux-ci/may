@@ -43,7 +43,10 @@ import (
 // RunnerBinderReconciler reconciles a RunnerBinder object
 type RunnerBinderReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+
+	APIReader client.Reader
+	Namespace string
+	Scheme    *runtime.Scheme
 }
 
 type OTPServerClient struct {
@@ -70,7 +73,8 @@ func NewTLSAuthClient(certPool *x509.CertPool) *http.Client {
 	return &http.Client{Transport: transport}
 }
 
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=create;get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=create;get
+// +kubebuilder:rbac:groups="",resources=secrets,namespace=system,verbs=create;get;list;watch
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=runners,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=runners/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=may.konflux-ci.dev,resources=runners/finalizers,verbs=update
@@ -101,17 +105,17 @@ func (r *RunnerBinderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			Namespace: u.Spec.InUseBy.Namespace,
 		},
 	}
-	if err := r.Get(ctx, client.ObjectKeyFromObject(&bs), &bs); err != nil {
+	if err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(&bs), &bs); err != nil {
 		if !errors.IsNotFound(err) {
 			l.Error(err, "error retrieving claimer's secret")
 			return ctrl.Result{}, err
 		}
 
 		l.Info("claimer's secret does not exist, creating it")
-		otpServerBaseUrl := fmt.Sprintf("https://multi-platform-otp-server.%s.svc.cluster.local", u.Namespace)
+		otpServerBaseUrl := fmt.Sprintf("https://multi-platform-otp-server.%s.svc.cluster.local", r.Namespace)
 
 		l.Info("retrieving OTP Server tls cert secret")
-		ots := corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "otp-tls-secrets", Namespace: u.Namespace}}
+		ots := corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "otp-tls-secrets", Namespace: r.Namespace}}
 		if err := r.Get(ctx, client.ObjectKeyFromObject(&ots), &ots); err != nil {
 			return ctrl.Result{}, err
 		}
