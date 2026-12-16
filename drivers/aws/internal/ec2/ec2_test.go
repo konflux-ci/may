@@ -400,16 +400,49 @@ var _ = Describe("DescribeInstanceByClientToken", func() {
 		Expect(found).Should(BeFalse())
 	})
 
-	It("returns not found when only a terminated instance matches", func(ctx context.Context) {
+	It("returns a terminated instance instead of hiding it", func(ctx context.Context) {
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
 				return instanceOutput("i-terminated", types.InstanceStateNameTerminated, ""), nil
 			},
 		})
 
-		_, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).ShouldNot(HaveOccurred())
-		Expect(found).Should(BeFalse())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal("i-terminated"))
+		Expect(details.State).Should(Equal(types.InstanceStateNameTerminated))
+	})
+
+	It("prefers a non-terminated instance when a terminated record is also present", func(ctx context.Context) {
+		runningID := "i-running"
+		address := "203.0.113.10"
+		client := newMockClient(&mockEC2API{
+			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
+				return &awsec2.DescribeInstancesOutput{
+					Reservations: []types.Reservation{{
+						Instances: []types.Instance{
+							{
+								InstanceId: aws.String("i-terminated"),
+								State:      &types.InstanceState{Name: types.InstanceStateNameTerminated},
+							},
+							{
+								InstanceId:      aws.String(runningID),
+								State:           &types.InstanceState{Name: types.InstanceStateNameRunning},
+								PublicIpAddress: aws.String(address),
+							},
+						},
+					}},
+				}, nil
+			},
+		})
+
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal(runningID))
+		Expect(details.State).Should(Equal(types.InstanceStateNameRunning))
+		Expect(details.Address).Should(Equal(address))
 	})
 
 	It("returns not found when DescribeInstances is empty", func(ctx context.Context) {

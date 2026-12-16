@@ -95,6 +95,23 @@ var _ = Describe("hostClient", func() {
 		Expect(addrs).Should(Equal([]string{"203.0.113.10"}))
 	})
 
+	It("errors when the instance is terminated", func(ctx context.Context) {
+		c := newHostClient(&mockInstanceAPI{
+			describe: func(context.Context, string, bool) (internalec2.InstanceDetails, bool, error) {
+				return internalec2.InstanceDetails{
+					InstanceID: "i-abc",
+					State:      types.InstanceStateNameTerminated,
+				}, true, nil
+			},
+		}, testCfg, testToken)
+
+		addrs, found, err := c.GetExternalIPs(ctx)
+		Expect(internalec2.IsInstanceNotRunningError(err)).Should(BeTrue())
+		Expect(err).Should(MatchError(ContainSubstring("terminated")))
+		Expect(found).Should(BeTrue())
+		Expect(addrs).Should(BeNil())
+	})
+
 	It("returns found with no addresses while the instance has none yet", func(ctx context.Context) {
 		c := newHostClient(&mockInstanceAPI{
 			describe: func(context.Context, string, bool) (internalec2.InstanceDetails, bool, error) {
@@ -106,6 +123,25 @@ var _ = Describe("hostClient", func() {
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(found).Should(BeTrue())
 		Expect(addrs).Should(BeNil())
+	})
+
+	It("treats a terminated instance as gone on delete", func(ctx context.Context) {
+		c := newHostClient(&mockInstanceAPI{
+			describe: func(context.Context, string, bool) (internalec2.InstanceDetails, bool, error) {
+				return internalec2.InstanceDetails{
+					InstanceID: "i-abc",
+					State:      types.InstanceStateNameTerminated,
+				}, true, nil
+			},
+			terminate: func(context.Context, string) error {
+				Fail("should not terminate an already terminated instance")
+				return nil
+			},
+		}, testCfg, testToken)
+
+		_, gone, err := c.DeleteInstance(ctx)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(gone).Should(BeTrue())
 	})
 
 	It("treats a missing instance as gone on delete", func(ctx context.Context) {

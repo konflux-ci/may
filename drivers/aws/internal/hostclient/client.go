@@ -115,6 +115,12 @@ func (c *hostClient) GetExternalIPs(ctx context.Context) ([]string, bool, error)
 	if !found {
 		return nil, false, nil
 	}
+	if details.State == ec2types.InstanceStateNameTerminated {
+		return nil, true, &internalec2.InstanceNotRunningError{
+			InstanceID: details.InstanceID,
+			State:      details.State,
+		}
+	}
 	if details.Address == "" {
 		return nil, true, nil
 	}
@@ -126,7 +132,7 @@ func (c *hostClient) DeleteInstance(ctx context.Context) (*ec2types.Instance, bo
 	if err != nil {
 		return nil, false, err
 	}
-	if !found {
+	if !found || details.State == ec2types.InstanceStateNameTerminated {
 		return nil, true, nil
 	}
 	if details.State == ec2types.InstanceStateNameShuttingDown {

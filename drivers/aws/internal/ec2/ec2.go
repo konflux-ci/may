@@ -72,7 +72,8 @@ type InstanceDetails struct {
 }
 
 // DescribeInstanceByClientToken looks up the instance launched with clientToken.
-// found is false when no non-terminated instance matches.
+// found is false when no instance matches. Terminated instances are returned so
+// callers can fail instead of treating them as missing and retrying launch.
 func (c *Client) DescribeInstanceByClientToken(ctx context.Context, clientToken string, strictPublicAddress bool) (InstanceDetails, bool, error) {
 	if clientToken == "" {
 		return InstanceDetails{}, false, fmt.Errorf("missing client token")
@@ -88,7 +89,7 @@ func (c *Client) DescribeInstanceByClientToken(ctx context.Context, clientToken 
 		return InstanceDetails{}, false, fmt.Errorf("DescribeInstances: %w", err)
 	}
 
-	instance, ok := firstActiveInstance(out)
+	instance, ok := firstMatchingInstance(out)
 	if !ok {
 		return InstanceDetails{}, false, nil
 	}
@@ -106,20 +107,29 @@ func detailsFromInstance(instance types.Instance, strictPublicAddress bool) Inst
 	return details
 }
 
-func firstActiveInstance(out *awsec2.DescribeInstancesOutput) (types.Instance, bool) {
+func firstMatchingInstance(out *awsec2.DescribeInstancesOutput) (types.Instance, bool) {
 	if out == nil {
 		return types.Instance{}, false
 	}
+	var terminated types.Instance
+	hasTerminated := false
 	for _, reservation := range out.Reservations {
 		for _, instance := range reservation.Instances {
 			if instance.InstanceId == nil {
 				continue
 			}
 			if instance.State != nil && instance.State.Name == types.InstanceStateNameTerminated {
+				if !hasTerminated {
+					terminated = instance
+					hasTerminated = true
+				}
 				continue
 			}
 			return instance, true
 		}
+	}
+	if hasTerminated {
+		return terminated, true
 	}
 	return types.Instance{}, false
 }

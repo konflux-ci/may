@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/smithy-go"
 )
 
@@ -58,4 +59,28 @@ const invalidInstanceIDNotFound = "InvalidInstanceID.NotFound"
 func isInvalidInstanceIDNotFound(err error) bool {
 	apiErr, ok := errors.AsType[smithy.APIError](err)
 	return ok && apiErr.ErrorCode() == invalidInstanceIDNotFound
+}
+
+// InstanceNotRunningError is returned when a client-token lookup finds an instance
+// that will not become ready (for example terminated).
+type InstanceNotRunningError struct {
+	InstanceID string
+	State      types.InstanceStateName
+}
+
+func (e *InstanceNotRunningError) Error() string {
+	if e == nil {
+		return "EC2 instance is not running"
+	}
+	state := string(e.State)
+	if state == "" {
+		state = "unknown"
+	}
+	return fmt.Sprintf("EC2 instance %s is %s", e.InstanceID, state)
+}
+
+// IsInstanceNotRunningError reports whether err is or wraps an InstanceNotRunningError.
+func IsInstanceNotRunningError(err error) bool {
+	_, ok := errors.AsType[*InstanceNotRunningError](err)
+	return ok
 }

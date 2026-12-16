@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -36,5 +37,21 @@ var _ = Describe("InstanceNotFoundError", func() {
 		Expect(IsInstanceNotFoundError(err)).Should(BeTrue())
 		Expect(err).Should(MatchError(inner))
 		Expect(IsInstanceNotFoundError(errors.New("other"))).Should(BeFalse())
+	})
+})
+
+var _ = Describe("InstanceNotRunningError", func() {
+	It("formats a nil receiver without panicking", func() {
+		Expect((*InstanceNotRunningError)(nil).Error()).Should(Equal("EC2 instance is not running"))
+	})
+
+	It("identifies a wrapped InstanceNotRunningError", func() {
+		err := fmt.Errorf("lookup: %w", &InstanceNotRunningError{
+			InstanceID: "i-x",
+			State:      types.InstanceStateNameTerminated,
+		})
+		Expect(IsInstanceNotRunningError(err)).Should(BeTrue())
+		Expect(err).Should(MatchError(ContainSubstring("terminated")))
+		Expect(IsInstanceNotRunningError(errors.New("other"))).Should(BeFalse())
 	})
 })
