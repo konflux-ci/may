@@ -23,8 +23,8 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-// InstanceNotFoundError is returned when an instance is missing, including after
-// AWS has purged a terminated record (InvalidInstanceID.NotFound).
+// InstanceNotFoundError is returned when AWS has purged a terminated record
+// (InvalidInstanceID.NotFound).
 type InstanceNotFoundError struct {
 	InstanceID string
 	Err        error

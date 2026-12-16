@@ -71,31 +71,6 @@ type InstanceDetails struct {
 	Address    string
 }
 
-// DescribeInstance returns driver-relevant details for instanceID.
-// Missing instances (empty describe result or InvalidInstanceID.NotFound) return InstanceNotFoundError.
-func (c *Client) DescribeInstance(ctx context.Context, instanceID string, strictPublicAddress bool) (InstanceDetails, error) {
-	out, err := c.api.DescribeInstances(ctx, &awsec2.DescribeInstancesInput{
-		InstanceIds: []string{instanceID},
-	})
-	if err != nil {
-		if isInvalidInstanceIDNotFound(err) {
-			return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", &InstanceNotFoundError{InstanceID: instanceID, Err: err})
-		}
-		return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", err)
-	}
-
-	for _, reservation := range out.Reservations {
-		for _, instance := range reservation.Instances {
-			if instance.InstanceId == nil || aws.ToString(instance.InstanceId) != instanceID {
-				continue
-			}
-			return detailsFromInstance(instance, strictPublicAddress), nil
-		}
-	}
-
-	return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", &InstanceNotFoundError{InstanceID: instanceID})
-}
-
 // DescribeInstanceByClientToken looks up the instance launched with clientToken.
 // found is false when no non-terminated instance matches.
 func (c *Client) DescribeInstanceByClientToken(ctx context.Context, clientToken string, strictPublicAddress bool) (InstanceDetails, bool, error) {

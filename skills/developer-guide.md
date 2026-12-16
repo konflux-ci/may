@@ -174,7 +174,7 @@ To add a new driver, copy `drivers/incluster` as the starting point, then:
 
 - Make cloud resources discoverable and deletable by tag. For AWS, tag EC2 instances `MultiPlatformManaged=true` at creation and scope IAM terminate permissions to that tag; a driver must not have delete rights over arbitrary instances. (The AWS EC2 client already tags instances this way.)
 - Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API. The AWS client requires a nonempty token on `LaunchInstance` and looks up instances by that token.
-- Return typed errors for conditions reconcilers must branch on. Branch with `errors.Is` or `errors.As`, never by matching error strings. The AWS client returns `InstanceNotFoundError` for an empty describe result and for `InvalidInstanceID.NotFound` on describe or terminate.
+- Return typed errors for conditions reconcilers must branch on. Branch with `errors.Is` or `errors.As`, never by matching error strings. The AWS client returns `InstanceNotFoundError` for `InvalidInstanceID.NotFound` on terminate. Lookup by client token reports a missing instance as `found=false`.
 - Host readiness is probed by the generic healthchecker via `conn.Pinger`. The AWS driver wires `conn.NewTCPPinger`; it does not keep an EC2-specific SSH probe.
 - CI workflows that create cloud resources must terminate leftovers in an `always()` cleanup step.
 
