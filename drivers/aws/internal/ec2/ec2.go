@@ -72,11 +72,15 @@ type InstanceDetails struct {
 }
 
 // DescribeInstance returns driver-relevant details for instanceID.
+// Missing instances (empty describe result or InvalidInstanceID.NotFound) return InstanceNotFoundError.
 func (c *Client) DescribeInstance(ctx context.Context, instanceID string, strictPublicAddress bool) (InstanceDetails, error) {
 	out, err := c.api.DescribeInstances(ctx, &awsec2.DescribeInstancesInput{
 		InstanceIds: []string{instanceID},
 	})
 	if err != nil {
+		if isInvalidInstanceIDNotFound(err) {
+			return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", &InstanceNotFoundError{InstanceID: instanceID, Err: err})
+		}
 		return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", err)
 	}
 
@@ -89,7 +93,7 @@ func (c *Client) DescribeInstance(ctx context.Context, instanceID string, strict
 		}
 	}
 
-	return InstanceDetails{}, fmt.Errorf("DescribeInstances: instance %q not found", instanceID)
+	return InstanceDetails{}, fmt.Errorf("DescribeInstances: %w", &InstanceNotFoundError{InstanceID: instanceID})
 }
 
 // DescribeInstanceByClientToken looks up the instance launched with clientToken.
@@ -158,50 +162,15 @@ func instanceSSHAddress(instance types.Instance, strictPublicAddress bool) strin
 	return ""
 }
 
-// SSHReady checks whether instanceID is ready for SSH.
-// It is intended to be called once per reconciliation.
-//
-// Returns the SSH address, whether the instance is ready, and any error.
-// When ready is false and err is nil, the instance is not ready yet (for example
-// pending or running without an SSH address).
-// A non-nil err indicates a terminal or unrecoverable condition (for example
-// stopped/terminated instance, SSH probe failure, or canceled context).
-func (c *Client) SSHReady(ctx context.Context, instanceID string, strictPublicAddress bool) (string, bool, error) {
-	details, err := c.DescribeInstance(ctx, instanceID, strictPublicAddress)
-	if err != nil {
-		return "", false, err
-	}
-
-	switch details.State {
-	case types.InstanceStateNameShuttingDown, types.InstanceStateNameTerminated:
-		return "", false, fmt.Errorf("EC2 instance %s is %s", instanceID, details.State)
-	case types.InstanceStateNameStopping, types.InstanceStateNameStopped:
-		return "", false, fmt.Errorf("EC2 instance %s is %s and is not running", instanceID, details.State)
-	case types.InstanceStateNameRunning:
-		return c.sshReadyRunning(ctx, details)
-	default:
-		return details.Address, false, nil
-	}
-}
-
-func (c *Client) sshReadyRunning(ctx context.Context, details InstanceDetails) (string, bool, error) {
-	if details.Address == "" {
-		return "", false, nil
-	}
-
-	if err := SSHPortOpen(ctx, details.Address); err != nil {
-		return "", false, err
-	}
-
-	return details.Address, true, nil
-}
-
 // TerminateInstance requests termination of the given EC2 instance.
 func (c *Client) TerminateInstance(ctx context.Context, instanceID string) error {
 	_, err := c.api.TerminateInstances(ctx, &awsec2.TerminateInstancesInput{
 		InstanceIds: []string{instanceID},
 	})
 	if err != nil {
+		if isInvalidInstanceIDNotFound(err) {
+			return fmt.Errorf("TerminateInstances: %w", &InstanceNotFoundError{InstanceID: instanceID, Err: err})
+		}
 		return fmt.Errorf("TerminateInstances: %w", err)
 	}
 	return nil

@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// DynamicHostHealthcheckerReconciler probes AWS DynamicHost SSH reachability.
+// DynamicHostHealthcheckerReconciler probes AWS DynamicHost TCP reachability.
 type DynamicHostHealthcheckerReconciler struct {
 	generic.Reconciler
 }
@@ -34,7 +34,7 @@ type DynamicHostHealthcheckerReconciler struct {
 func NewDynamicHostHealthcheckerReconciler(cli client.Client, scheme *runtime.Scheme) DynamicHostHealthcheckerReconciler {
 	return DynamicHostHealthcheckerReconciler{
 		Reconciler: generic.NewGenericHostHealthcheckerReconciler[*maykonfluxcidevv1alpha1.DynamicHost](
-			cli, scheme, "dynamichost-healthchecker-aws", selector, sshPingerBuilder,
+			cli, scheme, "dynamichost-healthchecker-aws", selector, tcpPingerBuilder,
 		),
 	}
 }

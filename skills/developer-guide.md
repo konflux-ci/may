@@ -35,9 +35,9 @@ Placement is not uniform: Claims (and the workload Secret the Binder writes to) 
 | --- | --- | --- | --- |
 | `may/` | `may/cmd/main.go` | Core: Claimer, Gater, Scheduler, Binder, Provisioner. | Active. |
 | `drivers/incluster/` | `drivers/incluster/cmd/main.go` | In-cluster host driver. | Reference implementation. Demo and development only. |
-| `drivers/aws/` | `drivers/aws/cmd/main.go` | EC2-backed hosts. | Host reconcilers are scaffolds. The EC2 client exists but is not wired. |
+| `drivers/aws/` | `drivers/aws/cmd/main.go` | EC2-backed hosts. | Wires StaticHost/DynamicHost through `pkg/driver/generic` (`ClientToken` launch, TCP healthchecker). |
 | `drivers/ibm/` | `drivers/ibm/cmd/main.go` | IBM-backed hosts. | Scaffold only. |
-| `may/pkg/driver/generic/` | n/a (library) | Shared `GenericHost` reconciler for `StaticHost`/`DynamicHost` that drivers wire a `Client` into. On first sight of a host it persists `status.state=Pending` itself; `ensureReady` provisions the instance and publishes `status.externalAddresses`, but nothing in this package writes `status.state=Ready` — the `ensureReady` code comments only note that "the healthchecker will move the Host to the Healthy state". A driver that wires a provider `Client` still needs a separate writer for `status.state=Ready`; observing that the instance is healthy without that writer leaves MAY waiting on `Pending` forever. | Library inside the `may` module, not its own module or `main`; no driver imports it yet (added in konflux-ci/may#245). |
+| `may/pkg/driver/generic/` | n/a (library) | Shared `GenericHost` provisioner and healthchecker for `StaticHost`/`DynamicHost`. Drivers wire a `Client` and a `conn.Pinger`. The provisioner persists `status.state=Pending` and publishes `status.externalAddresses`; the healthchecker writes `Ready`/`NotReady`. | Library inside the `may` module, not its own module or `main`. The AWS driver imports it. |
 
 Each module has its own `go.mod`, `Makefile`, `AGENTS.md`, and `Dockerfile`; there is no root `Makefile` and no `go.work` in the repository. Each module's `go.mod` is the source of truth for its Go version.
 
@@ -173,8 +173,9 @@ To add a new driver, copy `drivers/incluster` as the starting point, then:
 ## Cloud Driver Design
 
 - Make cloud resources discoverable and deletable by tag. For AWS, tag EC2 instances `MultiPlatformManaged=true` at creation and scope IAM terminate permissions to that tag; a driver must not have delete rights over arbitrary instances. (The AWS EC2 client already tags instances this way.)
-- Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API. **Target contract, not yet met by the AWS client** (`buildRunInstancesInput` sets no `ClientToken`).
-- Return typed errors for conditions reconcilers must branch on: instance not found, instance not running, and SSH probe failed. Branch with `errors.Is` or `errors.As`, never by matching error strings. **Target contract, not yet met by the AWS client** ("not found"/"not running" are formatted strings). A probe exists for AWS: `SSHReady` checks instance running + address found, then `SSHPortOpen` dials TCP/22 (`drivers/aws/internal/ec2/ssh_probe.go`). It lives in `internal/` and depends on EC2 instance lookup, so it is not importable from a sibling driver — a driver under `drivers/<name>/` needs its own address-to-TCP probe (the idea is reusable; the code is not). Keep the probe minimal (a TCP dial is enough to make readiness observable); the gap on AWS is error classification, not the probe's existence.
+- Treat cloud APIs as retryable. Pass a stable idempotency token (`ClientToken` for EC2 `RunInstances`) and reject an empty token before calling the API. The AWS client requires a nonempty token on `LaunchInstance` and looks up instances by that token.
+- Return typed errors for conditions reconcilers must branch on. Branch with `errors.Is` or `errors.As`, never by matching error strings. The AWS client returns `InstanceNotFoundError` for an empty describe result and for `InvalidInstanceID.NotFound` on describe or terminate.
+- Host readiness is probed by the generic healthchecker via `conn.Pinger`. The AWS driver wires `conn.NewTCPPinger`; it does not keep an EC2-specific SSH probe.
 - CI workflows that create cloud resources must terminate leftovers in an `always()` cleanup step.
 
 ## Testing Is Required

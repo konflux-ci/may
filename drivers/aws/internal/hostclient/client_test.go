@@ -160,6 +160,21 @@ var _ = Describe("hostClient", func() {
 		Expect(terminated).Should(Equal("i-abc"))
 	})
 
+	It("treats a not-found terminate as already gone", func(ctx context.Context) {
+		c := newHostClient(&mockInstanceAPI{
+			describe: func(context.Context, string, bool) (internalec2.InstanceDetails, bool, error) {
+				return internalec2.InstanceDetails{InstanceID: "i-abc", State: types.InstanceStateNameRunning}, true, nil
+			},
+			terminate: func(context.Context, string) error {
+				return &internalec2.InstanceNotFoundError{InstanceID: "i-abc"}
+			},
+		}, testCfg, testToken)
+
+		_, gone, err := c.DeleteInstance(ctx)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(gone).Should(BeTrue())
+	})
+
 	It("surfaces terminate errors", func(ctx context.Context) {
 		expected := errors.New("terminate failed")
 		c := newHostClient(&mockInstanceAPI{

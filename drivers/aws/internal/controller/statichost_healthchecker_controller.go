@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// StaticHostHealthcheckerReconciler probes AWS StaticHost SSH reachability.
+// StaticHostHealthcheckerReconciler probes AWS StaticHost TCP reachability.
 type StaticHostHealthcheckerReconciler struct {
 	generic.Reconciler
 }
@@ -34,7 +34,7 @@ type StaticHostHealthcheckerReconciler struct {
 func NewStaticHostHealthcheckerReconciler(cli client.Client, scheme *runtime.Scheme) StaticHostHealthcheckerReconciler {
 	return StaticHostHealthcheckerReconciler{
 		Reconciler: generic.NewGenericHostHealthcheckerReconciler[*maykonfluxcidevv1alpha1.StaticHost](
-			cli, scheme, "statichost-healthchecker-aws", selector, sshPingerBuilder,
+			cli, scheme, "statichost-healthchecker-aws", selector, tcpPingerBuilder,
 		),
 	}
 }

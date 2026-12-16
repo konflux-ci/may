@@ -133,6 +133,9 @@ func (c *hostClient) DeleteInstance(ctx context.Context) (*ec2types.Instance, bo
 		return nil, false, nil
 	}
 	if err := c.ec2.TerminateInstance(ctx, details.InstanceID); err != nil {
+		if internalec2.IsInstanceNotFoundError(err) {
+			return nil, true, nil
+		}
 		return nil, false, err
 	}
 	return nil, false, nil

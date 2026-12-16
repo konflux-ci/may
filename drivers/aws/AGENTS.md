@@ -3,7 +3,8 @@
 MAY AWS Driver manages AWS Instances for MAY.
 
 The driver performs all kind of operations with EC2 instances in Amazon cloud via
-`internal/ec2/` (launch, describe, SSH readiness probing, and terminate). It
+`internal/ec2/` (launch, describe, and terminate). Host reachability is probed by
+the generic healthchecker (`conn.Pinger`), not by the EC2 client. It
 should support two modes of operations - static (long-running instances) and
 dynamic (one-time instances).
 
@@ -23,7 +24,8 @@ dynamic (one-time instances).
 - `internal/controller/` — controllers
 - `internal/config/` — internal configuration structs and parsers
 - `internal/client/` — EC2 client constructors (OpenShift SA web-identity auth)
-- `internal/ec2/` — EC2 instance lifecycle operations (launch, describe, SSH probe, terminate); wraps authenticated SDK clients from `internal/client/`
+- `internal/ec2/` — EC2 instance lifecycle operations (launch, describe, terminate); wraps authenticated SDK clients from `internal/client/`
+- `internal/hostclient/` — `generic.Client` adapter (ClientToken launch and lookup)
 
 ## Key Conventions
 

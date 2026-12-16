@@ -39,7 +39,7 @@ var selector = labels.Set{
 	DriverLabel: DriverLabelValueAWS,
 }
 
-func sshPingerBuilder(_ maykonfluxcidevv1alpha1.HostCoreSpec) conn.Pinger {
+func tcpPingerBuilder(_ maykonfluxcidevv1alpha1.HostCoreSpec) conn.Pinger {
 	return conn.NewTCPPinger(5 * time.Second)
 }
 
