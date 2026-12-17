@@ -37,7 +37,7 @@ func StatusConditionReadyReason(runner maykonfluxcidevv1alpha1.Runner) string {
 	return c.Reason
 }
 
-func IsReadySet(runner maykonfluxcidevv1alpha1.Runner) bool {
+func HasReady(runner maykonfluxcidevv1alpha1.Runner) bool {
 	return apimeta.FindStatusCondition(runner.Status.Conditions, ConditionTypeReady) != nil
 }
 

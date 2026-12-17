@@ -48,11 +48,11 @@ var _ = Describe("StatusConditionReadyReason", func() {
 	)
 })
 
-// IsReadySet verifies that the presence of the Ready condition is detected regardless of status.
-var _ = Describe("IsReadySet", func() {
+// HasReady verifies that the presence of the Ready condition is detected regardless of status.
+var _ = Describe("HasReady", func() {
 	DescribeTable("reports whether the Ready condition is present",
 		func(r maykonfluxcidevv1alpha1.Runner, expected bool) {
-			Expect(IsReadySet(r)).Should(Equal(expected))
+			Expect(HasReady(r)).Should(Equal(expected))
 		},
 		Entry("Ready condition is true",
 			runnerWithReady(metav1.ConditionTrue, ConditionReasonReady), true),
