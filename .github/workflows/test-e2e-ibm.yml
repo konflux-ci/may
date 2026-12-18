@@ -1,0 +1,125 @@
+name: IBM Driver E2E Tests
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+    branches: [ main ]
+
+  merge_group:
+    types: [checks_requested]
+
+  push:
+    branches: [ main ]
+
+env:
+  # PowerVS placement for the StaticHost e2e. The spec skips when
+  # MAY_CI_IBM_POWERVS_WORKSPACE_ID is empty, so the job stays green until the
+  # PowerVS driver is on main and these settings exist. The API key is the
+  # value the driver reads from a Secret; it is not an IBM CLI login.
+  ENABLE_COVERAGE: "true"
+
+jobs:
+  test-e2e-ibm:
+    name: Run IBM Driver E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      id-token: write
+      contents: read
+    # Fork PRs cannot receive repository secrets, and Codecov uses this
+    # repository's OIDC token. Keep the job on trusted code only.
+    if: |
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    defaults:
+      run:
+        working-directory: "./drivers/ibm"
+
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Mask the IBM API key
+        env:
+          IBM_API_KEY: ${{ secrets.MAY_CI_IBM_API_KEY }}
+        run: |
+          if [ -n "$IBM_API_KEY" ]; then
+            echo "::add-mask::$IBM_API_KEY"
+          fi
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: "drivers/ibm/go.mod"
+
+      - name: Install the latest version of kind
+        run: |
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
+          chmod +x ./kind
+          sudo mv ./kind /usr/local/bin/kind
+
+      - name: Verify kind installation
+        run: kind version
+
+      - name: Run e2e tests with coverage instrumentation
+        env:
+          E2E_TEST_TIMEOUT: 50m
+          IBM_API_KEY: ${{ secrets.MAY_CI_IBM_API_KEY }}
+          IBM_POWERVS_ACCOUNT_ID: ${{ vars.MAY_CI_IBM_POWERVS_ACCOUNT_ID }}
+          IBM_POWERVS_ZONE: ${{ vars.MAY_CI_IBM_POWERVS_ZONE }}
+          IBM_POWERVS_WORKSPACE_ID: ${{ vars.MAY_CI_IBM_POWERVS_WORKSPACE_ID }}
+          IBM_POWERVS_IMAGE_ID: ${{ vars.MAY_CI_IBM_POWERVS_IMAGE_ID }}
+          IBM_POWERVS_CORES: ${{ vars.MAY_CI_IBM_POWERVS_CORES }}
+          IBM_POWERVS_PROC_TYPE: ${{ vars.MAY_CI_IBM_POWERVS_PROC_TYPE }}
+          IBM_POWERVS_MEMORY: ${{ vars.MAY_CI_IBM_POWERVS_MEMORY }}
+          IBM_POWERVS_NETWORK_IDS: ${{ vars.MAY_CI_IBM_POWERVS_NETWORK_IDS }}
+          IBM_POWERVS_KEY_PAIR: ${{ vars.MAY_CI_IBM_POWERVS_KEY_PAIR }}
+          IBM_POWERVS_SYS_TYPE: ${{ vars.MAY_CI_IBM_POWERVS_SYS_TYPE }}
+          IBM_POWERVS_RUN_ID: ${{ github.run_id }}
+        run: |
+          go mod tidy
+          make test-e2e-coverage
+
+      - name: Collect e2e coverage from instrumented pods
+        if: always()
+        run: |
+          mkdir -p coverage-output && chmod 700 coverage-output
+          cp $HOME/.kube/config /tmp/kubeconfig && chmod 400 /tmp/kubeconfig
+          podman run --rm \
+            --network host \
+            --userns=keep-id \
+            --user $(id -u):$(id -g) \
+            -v /tmp/kubeconfig:/kubeconfig:ro \
+            -v $PWD/coverage-output:/workspace/coverage-output \
+            -e KUBECONFIG=/kubeconfig \
+            quay.io/konflux-ci/konflux-devprod/coverport-cli@sha256:9a2d0a42fcc0dcea31c1b20b2752bb4dfe76f92a99314968e24f525c782a03f1 \
+            collect \
+              --namespace=driver-ibm-system \
+              --label-selector=control-plane=controller-manager \
+              --test-name=e2e-tests \
+              --output=/workspace/coverage-output
+
+      - name: Prepare coverage for upload
+        if: always()
+        run: |
+          coverage_file=$(find coverage-output -name "coverage.out" -type f | head -1)
+          if [ -n "$coverage_file" ]; then
+            cp "$coverage_file" coverage-output/e2e-coverage.out
+            echo "Copied $coverage_file to coverage-output/e2e-coverage.out"
+          else
+            echo "::error::No coverage.out file found"
+            exit 1
+          fi
+
+      - name: Upload e2e coverage to Codecov
+        if: always()
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        with:
+          use_oidc: true
+          flags: e2e-tests
+          files: drivers/ibm/coverage-output/e2e-coverage.out
+          fail_ci_if_error: false
