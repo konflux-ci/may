@@ -107,13 +107,15 @@ DynamicHost is reconciled only when `status.state` is set and not `Pending`; the
 |------|-------------|
 | No Runner when status.state is unset | When `status.state` is unset, the controller does not create a Runner; it waits for the driver to set state; see `dynamichost_test.go` |
 | No Runner when status.state is Pending | When `status.state` is `Pending`, the controller does not create a Runner; it waits for the driver to set Ready; see `dynamichost_test.go` |
-| Creates Runner when state is Ready | When `status.state` is Ready, May creates a single Runner named like the DynamicHost with flavor, resources, queue, hooks from spec; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-type=static`; ownerReference to DynamicHost; see `dynamichost_test.go` |
+| Creates Runner when state is Ready | When `status.state` is Ready, May creates a single Runner named like the DynamicHost with flavor, resources, queue, hooks from spec; host labels copied; Runner host-controller finalizer; labels `may.konflux-ci.dev/host`, `may.konflux-ci.dev/runner-type=dynamic`; ownerReference with `blockOwnerDeletion`; see `dynamichost_test.go` |
 | Sets finalizer when reconciled | When DynamicHost is reconciled (e.g. state is Ready), May adds the host-controller finalizer; see `dynamichost_test.go` |
-| Status reflects Runner counts | `status.runners.ready` and `status.runners.stopped` are updated from the owned Runner (Ready vs Stopped); see `dynamichost_test.go` |
+| Status reflects notReady before Ready | While the owned Runner is not Ready (e.g. provisioning hooks), `status.runners.ready=0` and `status.runners.notReady=1`; see `dynamichost_test.go` |
+| Status reflects Runner counts | `status.runners.ready` and `status.runners.notReady` are updated from the owned Runner (Ready vs not Ready); see `dynamichost_test.go` |
 | Status reflects pipeline | `status.pipeline` is updated from the Runner’s `tekton.dev/pipeline` label (if any); see `dynamichost_test.go` |
-| Runner not recreated when deleted | When the DynamicHost’s Runner is deleted, May does not recreate the Runner; the host remains in Draining (and can transition to Drained once the Runner is gone); see `dynamichost_test.go` |
-| DynamicHost marked Draining when Runner is deleted | When the DynamicHost’s Runner is deleted (or marked for deletion), May sets DynamicHost `status.state` to Draining; see `dynamichost_test.go` |
-| Finalizer and deletion | When DynamicHost is deleted, the finalizer is removed so the host can be deleted (Runner already gone or deleted by finalizer); see `dynamichost_test.go` |
+| DynamicHost marked Draining when Runner is deleted | When the DynamicHost’s Runner is marked for deletion but still present, May sets DynamicHost `status.state` to Draining; see `dynamichost_test.go` |
+| Runner not recreated when deleted | When the DynamicHost’s Runner is deleted, May does not recreate the Runner; the host transitions to Drained once the Runner is gone; see `dynamichost_test.go` |
+| Finalizer and deletion after Drained | When the host is Drained (`ready=0`, `notReady=0`), GC/finalizer removal deletes the DynamicHost; see `dynamichost_test.go` |
+| Deletes Runner when DynamicHost is deleted while Runner exists | Deleting a Ready DynamicHost while its Runner still exists causes the host finalizer to delete the Runner, then the host; see `dynamichost_test.go` |
 
 ## 11. DynamicHostAutoscaler (in may) ✅
 

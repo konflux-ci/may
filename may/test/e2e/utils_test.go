@@ -477,27 +477,60 @@ func deleteStaticHost(ns, name string) {
 	_, _ = utils.Run(cmd)
 }
 
-// dynamicHostYAML returns the YAML for a DynamicHost with the given spec. statusState controls
-// status.state: use "" for no status (controller waits for driver), "Pending", or "Ready".
-// DynamicHost has a single Runner (same name as the host); spec.runner.resources is used.
+// dynamicHostManifest describes a DynamicHost used by DynamicHost e2e tests. Optional
+// labels, queue cohort, and provisioning hooks are copied onto the owned Runner when
+// the host becomes Ready.
+type dynamicHostManifest struct {
+	name, ns, flavor, resourceKey, rootKeyName, statusState string
+	labels                                                  map[string]string
+	cohort                                                  string
+	provisioning                                            []runnerHook
+}
+
+// dynamicHostYAML returns a minimal DynamicHost YAML (no labels, queue, or hooks).
+// statusState controls status.state: use "" for no status, "Pending", or "Ready".
 func dynamicHostYAML(name, ns, flavor, resourceKey, rootKeyName, statusState string) string {
-	specAndMeta := fmt.Sprintf(`apiVersion: may.konflux-ci.dev/v1alpha1
+	return dynamicHostManifest{
+		name: name, ns: ns, flavor: flavor, resourceKey: resourceKey,
+		rootKeyName: rootKeyName, statusState: statusState,
+	}.yaml()
+}
+
+// yaml renders the DynamicHost manifest.
+func (m dynamicHostManifest) yaml() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `apiVersion: may.konflux-ci.dev/v1alpha1
 kind: DynamicHost
 metadata:
   name: %s
   namespace: %s
-spec:
+`, m.name, m.ns)
+	if len(m.labels) > 0 {
+		b.WriteString("  labels:\n")
+		for k, v := range m.labels {
+			fmt.Fprintf(&b, "    %s: %s\n", k, v)
+		}
+	}
+	fmt.Fprintf(&b, `spec:
   flavor: %s
   rootKey:
     name: %s
-  runner:
-    resources:
-      %s: "1"
-`, name, ns, flavor, rootKeyName, resourceKey)
-	if statusState == "" {
-		return specAndMeta
+`, m.flavor, m.rootKeyName)
+	if m.cohort != "" {
+		fmt.Fprintf(&b, "  queue:\n    cohort: %s\n", m.cohort)
 	}
-	return specAndMeta + fmt.Sprintf("status:\n  state: %s\n", statusState)
+	b.WriteString("  runner:\n")
+	if len(m.provisioning) > 0 {
+		b.WriteString("    hooks:\n")
+		writeHooksWithIndent(&b, "      ", "provisioning", m.provisioning)
+	}
+	fmt.Fprintf(&b, `    resources:
+      %s: "1"
+`, m.resourceKey)
+	if m.statusState != "" {
+		fmt.Fprintf(&b, "status:\n  state: %s\n", m.statusState)
+	}
+	return b.String()
 }
 
 // dynamicHostAutoscalerYAML returns the YAML for a DynamicHostAutoscaler with the given name,
@@ -586,15 +619,39 @@ func removeDynamicHostE2EFinalizer(g Gomega, ns, name string) {
 	if err != nil {
 		return // already deleted
 	}
+	removeE2EFinalizer(g, "dynamichost", ns, name, h.Finalizers)
+}
+
+// addRunnerE2EFinalizer adds the e2e-test finalizer to the Runner so it remains present
+// (with a deletionTimestamp) long enough to assert DynamicHost Draining.
+func addRunnerE2EFinalizer(ns, name string) {
+	cmd := exec.Command("kubectl", "patch", "runner", name, "-n", ns, "--type=json",
+		"-p", fmt.Sprintf(`[{"op": "add", "path": "/metadata/finalizers/-", "value": %q}]`, e2eTestFinalizer))
+	_, err := utils.Run(cmd)
+	Expect(err).NotTo(HaveOccurred())
+}
+
+// removeRunnerE2EFinalizer removes the e2e-test finalizer from the Runner. No-op if the
+// Runner or finalizer is already gone.
+func removeRunnerE2EFinalizer(g Gomega, ns, name string) {
+	r, err := getRunnerOrErr(g, ns, name)
+	if err != nil {
+		return
+	}
+	removeE2EFinalizer(g, "runner", ns, name, r.Finalizers)
+}
+
+// removeE2EFinalizer replaces metadata.finalizers on the named resource without the e2e-test finalizer.
+func removeE2EFinalizer(g Gomega, kind, ns, name string, finalizers []string) {
 	var newFinalizers []string
-	for _, f := range h.Finalizers {
+	for _, f := range finalizers {
 		if f != e2eTestFinalizer {
 			newFinalizers = append(newFinalizers, f)
 		}
 	}
 	value, err := json.Marshal(newFinalizers)
 	g.Expect(err).NotTo(HaveOccurred())
-	cmd := exec.Command("kubectl", "patch", "dynamichost", name, "-n", ns, "--type=json",
+	cmd := exec.Command("kubectl", "patch", kind, name, "-n", ns, "--type=json",
 		"-p", fmt.Sprintf(`[{"op": "replace", "path": "/metadata/finalizers", "value": %s}]`, string(value)))
 	_, err = utils.Run(cmd)
 	g.Expect(err).NotTo(HaveOccurred())
