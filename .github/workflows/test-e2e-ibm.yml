@@ -42,8 +42,51 @@ jobs:
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: "drivers/ibm/go.mod"
+
+      # Compare the coverage manager binary to the base commit. Kind and PowerVS
+      # run only when that binary differs. The job still completes so the required
+      # check is reported when the binary is unchanged.
+      - name: Check if the manager binary changed
+        id: manager-binary
+        working-directory: ${{ github.workspace }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              ;;
+            merge_group)
+              base="$MERGE_GROUP_BASE_SHA"
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            *)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            echo "No base commit; running IBM driver e2e."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(hack/ibm-manager-changed.sh "$base" "$GITHUB_SHA")
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
       - name: Mask the IBM API key
+        if: steps.manager-binary.outputs.changed == 'true'
         env:
           IBM_API_KEY: ${{ secrets.MAY_CI_IBM_API_KEY }}
         run: |
@@ -51,21 +94,19 @@ jobs:
             echo "::add-mask::$IBM_API_KEY"
           fi
 
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: "drivers/ibm/go.mod"
-
       - name: Install the latest version of kind
+        if: steps.manager-binary.outputs.changed == 'true'
         run: |
           curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
 
       - name: Verify kind installation
+        if: steps.manager-binary.outputs.changed == 'true'
         run: kind version
 
       - name: Run e2e tests with coverage instrumentation
+        if: steps.manager-binary.outputs.changed == 'true'
         env:
           E2E_TEST_TIMEOUT: 50m
           IBM_API_KEY: ${{ secrets.MAY_CI_IBM_API_KEY }}
@@ -85,7 +126,7 @@ jobs:
           make test-e2e-coverage
 
       - name: Collect e2e coverage from instrumented pods
-        if: always()
+        if: always() && steps.manager-binary.outputs.changed == 'true'
         run: |
           mkdir -p coverage-output && chmod 700 coverage-output
           cp $HOME/.kube/config /tmp/kubeconfig && chmod 400 /tmp/kubeconfig
@@ -104,7 +145,7 @@ jobs:
               --output=/workspace/coverage-output
 
       - name: Prepare coverage for upload
-        if: always()
+        if: always() && steps.manager-binary.outputs.changed == 'true'
         run: |
           coverage_file=$(find coverage-output -name "coverage.out" -type f | head -1)
           if [ -n "$coverage_file" ]; then
@@ -116,7 +157,7 @@ jobs:
           fi
 
       - name: Upload e2e coverage to Codecov
-        if: always()
+        if: always() && steps.manager-binary.outputs.changed == 'true'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           use_oidc: true
