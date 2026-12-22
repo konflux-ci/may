@@ -94,8 +94,14 @@ const (
 	dynamichostFlavor        = "e2e-dynamichost-flavor"
 	dynamichostRootKeyName   = "e2e-dynamichost-root-key"
 	dynamichostPipeline      = "e2e-dynamichost-pipeline"
+	dynamichostCohort        = "e2e-dynamichost-cohort"
+	dynamicHostEarlyDelete   = "e2e-dynamichost-early-delete"
+	dynamichostTestLabelKey  = "e2e.konflux-ci.dev/scenario"
+	dynamichostTestLabelVal  = "dynamichost"
+	dynamichostHookName      = "setup"
 	// e2eTestFinalizer is added to DynamicHost in "Runner is deleted" tests so the host
 	// is not deleted before we assert Draining/Drained; removed in AfterAll or in "removes finalizer" test.
+	// Also added to the Runner so Draining can be observed while the Runner still exists.
 	e2eTestFinalizer = "e2e-test-finalizer"
 )
 
