@@ -432,35 +432,46 @@ func (m runnerManifest) apply() {
 	applySpecification(m.yaml())
 }
 
-// writeHooks appends a hooks phase block (provisioning or cleanup) to b. It is a no-op when
-// hooks is empty. Each hook runs a single busybox container with the restricted-compliant
-// securityContext required by the tenant namespace's Pod Security policy.
+// writeHooks appends a hooks phase block under a Runner-level `hooks:` key (4-space indent).
+// It is a no-op when hooks is empty.
 func writeHooks(b *strings.Builder, phase string, hooks []runnerHook) {
+	writeHooksWithIndent(b, "    ", phase, hooks)
+}
+
+// writeHooksWithIndent appends a hooks phase block using the given indent for the phase key
+// and list items. Each hook runs a single busybox container with the restricted-compliant
+// securityContext required by the tenant namespace's Pod Security policy.
+func writeHooksWithIndent(b *strings.Builder, indent, phase string, hooks []runnerHook) {
 	if len(hooks) == 0 {
 		return
 	}
-	fmt.Fprintf(b, "    %s:\n", phase)
+	fmt.Fprintf(b, "%s%s:\n", indent, phase)
+	itemIndent := indent
+	bodyIndent := indent + "  "
 	for _, h := range hooks {
-		fmt.Fprintf(b, `    - name: %s
-      template:
-        spec:
-          restartPolicy: Never
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          containers:
-          - name: main
-            image: busybox:1.36
-            command: %s
-            securityContext:
-              allowPrivilegeEscalation: false
-              capabilities:
-                drop: ["ALL"]
-              runAsNonRoot: true
-              runAsUser: 1000
-              seccompProfile:
-                type: RuntimeDefault
-`, h.name, h.command)
+		fmt.Fprintf(b, `%s- name: %s
+%stemplate:
+%s  spec:
+%s    restartPolicy: Never
+%s    securityContext:
+%s      runAsNonRoot: true
+%s      seccompProfile:
+%s        type: RuntimeDefault
+%s    containers:
+%s    - name: main
+%s      image: busybox:1.36
+%s      command: %s
+%s      securityContext:
+%s        allowPrivilegeEscalation: false
+%s        capabilities:
+%s          drop: ["ALL"]
+%s        runAsNonRoot: true
+%s        runAsUser: 1000
+%s        seccompProfile:
+%s          type: RuntimeDefault
+`, itemIndent, h.name,
+			bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent,
+			bodyIndent, bodyIndent, bodyIndent, bodyIndent, h.command,
+			bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent, bodyIndent)
 	}
 }
