@@ -17647,7 +17647,6 @@ spec:
                 - Pending
                 - Ready
                 - Drain
-                - Halted
                 type: string
             required:
             - flavor
