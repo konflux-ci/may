@@ -25,6 +25,10 @@ Changes to the following paths require a write-access reviewer to approve them. 
 - `.github/workflows/agent-files-detect.yaml`
 - `.github/workflows/agent-files-enforce.yaml`
 
+### Trusted Bot Exemptions
+
+PRs opened by `red-hat-konflux[bot]` or `dependabot[bot]` where every commit is verified-signed and authored by that bot account are pre-approved by the CI enforcement workflow (`agent-files-enforce.yaml`) — the `agent-config-review-required` label is automatically bypassed. Identity is verified by account ID (not just login name), so a renamed account cannot impersonate a trusted bot. The review agent should not flag these as protected-path violations or submit CHANGES_REQUESTED for them.
+
 ## Skills
 
 - Skill files describe a repo under active construction. Keep them current in the same PR as the code that made them stale: fix only statements the change invalidates (wrong path, wrong constant, wrong claim about behavior); new content only for a genuinely new module/entry point/CRD/reconciler/driver. Do not add general prose. If no skill files were edited in the PR, say so **only in the PR body** — a one-line note that no skill files were edited will be enough.
