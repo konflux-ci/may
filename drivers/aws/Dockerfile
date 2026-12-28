@@ -1,5 +1,5 @@
 # Build the manager binary
-FROM registry.access.redhat.com/ubi10/go-toolset@sha256:477b0393e5c748ff8c8a7a4bd43fb8cbe86afd4d3e6a7be9ea1a4556ed4f2292 AS builder
+FROM registry.access.redhat.com/ubi10/go-toolset@sha256:11d57ab84cf82271015b7918bb9d3fd46e95128cbf62dc95e0e168d07e32f77b AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG ENABLE_COVERAGE=false
