@@ -24,6 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/smithy-go"
 	internalconfig "github.com/konflux-ci/may/drivers/aws/internal/config"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -70,6 +71,8 @@ var validLaunchConfig = internalconfig.AWSConfiguration{
 	Ami:          "ami-0123456789abcdef0",
 	InstanceType: "m6a.large",
 }
+
+const testClientToken = "uid-test-token"
 
 var _ = Describe("validateAWSConfiguration", func() {
 	It("requires ami", func() {
@@ -185,7 +188,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, internalconfig.AWSConfiguration{})
+		_, err := client.LaunchInstance(ctx, internalconfig.AWSConfiguration{}, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring(internalconfig.AnnotationAmi)))
 		Expect(called).Should(BeFalse())
 	})
@@ -204,7 +207,7 @@ var _ = Describe("LaunchInstance", func() {
 			InstanceType:  validLaunchConfig.InstanceType,
 			SubnetId:      "subnet-0123456789abcdef0",
 			SecurityGroup: "my-sg",
-		})
+		}, testClientToken)
 		Expect(err).Should(MatchError(And(
 			ContainSubstring(internalconfig.AnnotationSecurityGroup),
 			ContainSubstring(internalconfig.AnnotationSubnetId),
@@ -227,7 +230,7 @@ var _ = Describe("LaunchInstance", func() {
 			SubnetId:        "subnet-0123456789abcdef0",
 			SecurityGroup:   "my-sg",
 			SecurityGroupId: "sg-0123456789abcdef0",
-		})
+		}, testClientToken)
 		Expect(err).Should(MatchError(And(
 			ContainSubstring(internalconfig.AnnotationSecurityGroup),
 			ContainSubstring(internalconfig.AnnotationSecurityGroupId),
@@ -240,15 +243,30 @@ var _ = Describe("LaunchInstance", func() {
 		client := newMockClient(&mockEC2API{
 			runInstances: func(_ context.Context, input *awsec2.RunInstancesInput, _ ...func(*awsec2.Options)) (*awsec2.RunInstancesOutput, error) {
 				Expect(aws.ToString(input.ImageId)).Should(Equal(validLaunchConfig.Ami))
+				Expect(aws.ToString(input.ClientToken)).Should(Equal(testClientToken))
 				return &awsec2.RunInstancesOutput{
 					Instances: []types.Instance{{InstanceId: aws.String(instanceID)}},
 				}, nil
 			},
 		})
 
-		gotInstanceID, err := client.LaunchInstance(ctx, validLaunchConfig)
+		gotInstanceID, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).ShouldNot(HaveOccurred())
 		Expect(gotInstanceID).Should(Equal(instanceID))
+	})
+
+	It("rejects an empty client token before calling the API", func(ctx context.Context) {
+		called := false
+		client := newMockClient(&mockEC2API{
+			runInstances: func(context.Context, *awsec2.RunInstancesInput, ...func(*awsec2.Options)) (*awsec2.RunInstancesOutput, error) {
+				called = true
+				return nil, nil
+			},
+		})
+
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, "")
+		Expect(err).Should(MatchError(ContainSubstring("missing client token")))
+		Expect(called).Should(BeFalse())
 	})
 
 	It("wraps RunInstances API errors", func(ctx context.Context) {
@@ -259,7 +277,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(And(
 			MatchError(expectedErr),
 			MatchError(ContainSubstring("RunInstances")),
@@ -273,7 +291,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring("no instance")))
 	})
 
@@ -286,7 +304,7 @@ var _ = Describe("LaunchInstance", func() {
 			},
 		})
 
-		_, err := client.LaunchInstance(ctx, validLaunchConfig)
+		_, err := client.LaunchInstance(ctx, validLaunchConfig, testClientToken)
 		Expect(err).Should(MatchError(ContainSubstring("no instance")))
 	})
 })
@@ -324,39 +342,29 @@ var _ = Describe("instanceSSHAddress", func() {
 	})
 })
 
-var _ = Describe("DescribeInstance", func() {
-	It("returns state and SSH address from public IP", func(ctx context.Context) {
-		instanceID := "i-describe-running"
+var _ = Describe("DescribeInstanceByClientToken", func() {
+	It("returns the matching non-terminated instance", func(ctx context.Context) {
+		instanceID := "i-by-token"
 		address := "203.0.113.10"
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(_ context.Context, input *awsec2.DescribeInstancesInput, _ ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				Expect(input.InstanceIds).Should(Equal([]string{instanceID}))
+				Expect(input.Filters).Should(HaveLen(1))
+				Expect(aws.ToString(input.Filters[0].Name)).Should(Equal("client-token"))
+				Expect(input.Filters[0].Values).Should(Equal([]string{testClientToken}))
 				return instanceOutput(instanceID, types.InstanceStateNameRunning, address), nil
 			},
 		})
 
-		details, err := client.DescribeInstance(ctx, instanceID, false)
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal(instanceID))
 		Expect(details.State).Should(Equal(types.InstanceStateNameRunning))
 		Expect(details.Address).Should(Equal(address))
 	})
 
-	It("errors when the instance is missing", func(ctx context.Context) {
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return &awsec2.DescribeInstancesOutput{}, nil
-			},
-		})
-
-		_, err := client.DescribeInstance(ctx, "i-missing", false)
-		Expect(err).Should(MatchError(And(
-			ContainSubstring("DescribeInstances"),
-			ContainSubstring(`instance "i-missing" not found`),
-		)))
-	})
-
 	It("returns empty state when the instance state is missing", func(ctx context.Context) {
-		instanceID := "i-describe-nil-state"
+		instanceID := "i-by-token-nil-state"
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
 				return &awsec2.DescribeInstancesOutput{
@@ -369,13 +377,14 @@ var _ = Describe("DescribeInstance", func() {
 			},
 		})
 
-		details, err := client.DescribeInstance(ctx, instanceID, false)
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal(instanceID))
 		Expect(details.State).Should(BeEmpty())
 	})
 
 	It("wraps DescribeInstances API errors", func(ctx context.Context) {
-		instanceID := "i-describe-api-err"
 		expectedErr := errors.New("api unavailable")
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
@@ -383,154 +392,83 @@ var _ = Describe("DescribeInstance", func() {
 			},
 		})
 
-		_, err := client.DescribeInstance(ctx, instanceID, false)
+		_, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).Should(And(
 			MatchError(expectedErr),
 			MatchError(ContainSubstring("DescribeInstances")),
 		))
+		Expect(found).Should(BeFalse())
 	})
-})
 
-var _ = Describe("SSHReady", func() {
-	It("waits while the instance is pending", func(ctx context.Context) {
-		instanceID := "i-ssh-pending"
+	It("returns a terminated instance instead of hiding it", func(ctx context.Context) {
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNamePending, ""), nil
+				return instanceOutput("i-terminated", types.InstanceStateNameTerminated, ""), nil
 			},
 		})
 
-		address, ready, err := client.SSHReady(ctx, instanceID, false)
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).ShouldNot(HaveOccurred())
-		Expect(ready).Should(BeFalse())
-		Expect(address).Should(BeEmpty())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal("i-terminated"))
+		Expect(details.State).Should(Equal(types.InstanceStateNameTerminated))
 	})
 
-	It("waits while the instance has no SSH address", func(ctx context.Context) {
-		instanceID := "i-ssh-no-address"
+	It("prefers a non-terminated instance when a terminated record is also present", func(ctx context.Context) {
+		runningID := "i-running"
+		address := "203.0.113.10"
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameRunning, ""), nil
+				return &awsec2.DescribeInstancesOutput{
+					Reservations: []types.Reservation{{
+						Instances: []types.Instance{
+							{
+								InstanceId: aws.String("i-terminated"),
+								State:      &types.InstanceState{Name: types.InstanceStateNameTerminated},
+							},
+							{
+								InstanceId:      aws.String(runningID),
+								State:           &types.InstanceState{Name: types.InstanceStateNameRunning},
+								PublicIpAddress: aws.String(address),
+							},
+						},
+					}},
+				}, nil
 			},
 		})
 
-		address, ready, err := client.SSHReady(ctx, instanceID, false)
+		details, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
 		Expect(err).ShouldNot(HaveOccurred())
-		Expect(ready).Should(BeFalse())
-		Expect(address).Should(BeEmpty())
+		Expect(found).Should(BeTrue())
+		Expect(details.InstanceID).Should(Equal(runningID))
+		Expect(details.State).Should(Equal(types.InstanceStateNameRunning))
+		Expect(details.Address).Should(Equal(address))
 	})
 
-	It("returns an SSH probe error when the address is unreachable", func() {
-		instanceID := "i-ssh-unreachable"
-		// Invalid IP fails the probe quickly without waiting for a TCP timeout.
-		address := "999.999.999.999"
+	It("returns not found when DescribeInstances is empty", func(ctx context.Context) {
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameRunning, address), nil
+				return &awsec2.DescribeInstancesOutput{}, nil
 			},
 		})
 
-		gotAddress, ready, err := client.SSHReady(context.Background(), instanceID, false)
-		Expect(err).Should(MatchError(ContainSubstring("ssh probe to " + address + ":22")))
-		Expect(ready).Should(BeFalse())
-		Expect(gotAddress).Should(BeZero())
+		_, found, err := client.DescribeInstanceByClientToken(ctx, testClientToken, false)
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(found).Should(BeFalse())
 	})
 
-	It("returns context cancellation from the SSH probe", func() {
-		instanceID := "i-ssh-ctx-cancel"
-		address := "999.999.999.999"
+	It("rejects an empty client token before calling the API", func(ctx context.Context) {
+		called := false
 		client := newMockClient(&mockEC2API{
 			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameRunning, address), nil
+				called = true
+				return nil, nil
 			},
 		})
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		gotAddress, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(MatchError(context.Canceled))
-		Expect(ready).Should(BeFalse())
-		Expect(gotAddress).Should(BeZero())
-	})
-
-	It("errors when the instance terminates before becoming ready", func(ctx context.Context) {
-		instanceID := "i-ssh-terminated"
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameTerminated, ""), nil
-			},
-		})
-
-		_, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(MatchError(ContainSubstring("terminated")))
-		Expect(ready).Should(BeFalse())
-	})
-
-	It("errors when the instance is shutting down before becoming ready", func(ctx context.Context) {
-		instanceID := "i-ssh-shutting-down"
-		address := "203.0.113.11"
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameShuttingDown, address), nil
-			},
-		})
-
-		gotAddress, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(MatchError(ContainSubstring("shutting-down")))
-		Expect(ready).Should(BeFalse())
-		Expect(gotAddress).Should(BeZero())
-	})
-
-	It("errors when the instance is stopped before becoming ready", func(ctx context.Context) {
-		instanceID := "i-ssh-stopped"
-		address := "203.0.113.12"
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameStopped, address), nil
-			},
-		})
-
-		gotAddress, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(MatchError(And(
-			ContainSubstring("stopped"),
-			ContainSubstring("not running"),
-		)))
-		Expect(ready).Should(BeFalse())
-		Expect(gotAddress).Should(BeZero())
-	})
-
-	It("errors when the instance is stopping before becoming ready", func(ctx context.Context) {
-		instanceID := "i-ssh-stopping"
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return instanceOutput(instanceID, types.InstanceStateNameStopping, ""), nil
-			},
-		})
-
-		_, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(MatchError(And(
-			ContainSubstring("stopping"),
-			ContainSubstring("not running"),
-		)))
-		Expect(ready).Should(BeFalse())
-	})
-
-	It("returns an error when DescribeInstance fails", func(ctx context.Context) {
-		instanceID := "i-ssh-describe-err"
-		expectedErr := errors.New("api unavailable")
-		client := newMockClient(&mockEC2API{
-			describeInstances: func(context.Context, *awsec2.DescribeInstancesInput, ...func(*awsec2.Options)) (*awsec2.DescribeInstancesOutput, error) {
-				return nil, expectedErr
-			},
-		})
-
-		_, ready, err := client.SSHReady(ctx, instanceID, false)
-		Expect(err).Should(And(
-			MatchError(expectedErr),
-			MatchError(ContainSubstring("DescribeInstances")),
-		))
-		Expect(ready).Should(BeFalse())
+		_, _, err := client.DescribeInstanceByClientToken(ctx, "", false)
+		Expect(err).Should(MatchError(ContainSubstring("missing client token")))
+		Expect(called).Should(BeFalse())
 	})
 })
 
@@ -563,6 +501,25 @@ var _ = Describe("TerminateInstance", func() {
 		Expect(err).Should(And(
 			MatchError(expectedErr),
 			MatchError(ContainSubstring("TerminateInstances")),
+		))
+	})
+
+	It("maps InvalidInstanceID.NotFound to InstanceNotFoundError", func(ctx context.Context) {
+		instanceID := "i-purged"
+		apiErr := &smithy.GenericAPIError{
+			Code:    "InvalidInstanceID.NotFound",
+			Message: "The instance ID 'i-purged' does not exist",
+		}
+		client := newMockClient(&mockEC2API{
+			terminateInstances: func(context.Context, *awsec2.TerminateInstancesInput, ...func(*awsec2.Options)) (*awsec2.TerminateInstancesOutput, error) {
+				return nil, apiErr
+			},
+		})
+
+		err := client.TerminateInstance(ctx, instanceID)
+		Expect(err).Should(And(
+			WithTransform(IsInstanceNotFoundError, BeTrue()),
+			MatchError(apiErr),
 		))
 	})
 })
