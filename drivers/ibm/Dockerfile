@@ -18,7 +18,12 @@ RUN go mod download
 # Copy the Go source (relies on .dockerignore to filter)
 COPY drivers/ibm/ .
 
+## Copy dependencies
+WORKDIR /workspace
+COPY may/pkg/driver/ may/pkg/driver/
+
 # Build with or without coverage instrumentation
+WORKDIR /workspace/drivers/ibm/
 RUN if [ "$ENABLE_COVERAGE" = "true" ]; then \
         echo "Building with coverage instrumentation..."; \
         CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -cover -covermode=atomic -tags=coverage -o /tmp/manager ./cmd; \
