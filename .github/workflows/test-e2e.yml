@@ -24,9 +24,6 @@ jobs:
         - component: "drivers/incluster"
           namespace: "may-system"
           label_selector: "control-plane=incluster-driver"
-        - component: "drivers/ibm"
-          namespace: "driver-ibm-system"
-          label_selector: "control-plane=controller-manager"
         - component: "may"
           namespace: "may-system"
           label_selector: "control-plane=controller-manager"
@@ -94,7 +91,7 @@ jobs:
 
       - name: Upload e2e coverage to Codecov
         if: always()
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           use_oidc: true
           flags: e2e-tests
@@ -171,7 +168,7 @@ jobs:
 
       - name: Upload e2e smoke coverage to Codecov
         if: always()
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           use_oidc: true
           flags: e2e-tests
