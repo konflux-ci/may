@@ -24,8 +24,10 @@ jobs:
   test-e2e-aws:
     name: Run AWS Driver E2E
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       id-token: write
+      contents: read
     # Trust gate: block all fork PRs (GitHub security prevents OIDC token access anyway)
     if: |
       github.event_name != 'pull_request' ||
@@ -38,6 +40,45 @@ jobs:
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Kind still runs every time. The EC2 launch is separate and only runs when
+      # drivers/aws or this workflow changed, so unrelated PRs do not start instances.
+      - name: Check if the AWS driver changed
+        id: aws-driver
+        working-directory: ${{ github.workspace }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              ;;
+            merge_group)
+              base="$MERGE_GROUP_BASE_SHA"
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            *)
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            echo "No base commit; treating the AWS driver as changed."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only --no-renames "$base" "$GITHUB_SHA" -- drivers/aws .github/workflows/test-e2e-aws.yml | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Mask AWS identifiers
         env:
@@ -91,6 +132,11 @@ jobs:
           AWS_SUBNET_ID: ${{ secrets.MAY_CI_SUBNET_ID }}
           AWS_SECURITY_GROUP_ID: ${{ secrets.MAY_CI_SECURITY_GROUP_ID }}
           AWS_AMI_ID: ${{ secrets.MAY_CI_AMI_ID }}
+          # Must be compatible with MAY_CI_AMI_ID. Override with a repository variable.
+          AWS_INSTANCE_TYPE: ${{ vars.MAY_CI_INSTANCE_TYPE || 't3.micro' }}
+          AWS_E2E_LAUNCH: ${{ steps.aws-driver.outputs.changed }}
+          AWS_E2E_RUN_ID: ${{ github.run_id }}
+          AWS_EC2_METADATA_DISABLED: "true"
         run: |
           go mod tidy
           make test-e2e-aws-coverage
