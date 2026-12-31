@@ -44,7 +44,9 @@ const (
 	// raceSpecTimeout bounds the wall-clock duration of each concurrent race spec.
 	raceSpecTimeout = 90 * time.Second
 	// raceNeighborIterations caps each neighbor goroutine's loop to bound
-	// the memory and runtime of unit specs.
+	// the memory and runtime of unit specs. The one exception is the deleters
+	// of the deleters-and-adders spec, which run past the cap until their first
+	// deletion.
 	raceNeighborIterations = 20
 )
 
