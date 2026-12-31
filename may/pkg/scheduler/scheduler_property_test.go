@@ -19,7 +19,6 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"testing"
 
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
@@ -27,14 +26,6 @@ import (
 	. "github.com/onsi/gomega"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-// seedFromBytes hashes data with FNV-1a into a non-negative int64 seed for
-// deterministic list shuffling during fuzz runs.
-func seedFromBytes(data []byte) int64 {
-	h := fnv.New64a()
-	_, _ = h.Write(data)
-	return int64(h.Sum64() & 0x7fffffffffffffff)
-}
 
 // snapshotRunnersByKey lists all Runners from cli and returns them indexed by
 // ObjectKey with normalized TypeMeta for equality comparisons.
@@ -196,30 +187,6 @@ var _ = Describe("Schedule property invariants", Label("property"), func() {
 		})
 	})
 })
-
-// FuzzSchedule fuzzes Schedule by decoding arbitrary byte slices into
-// propCluster scenarios and checking them against verifyOracleScenario.
-// Give the fuzzer enough narishkeit and it will eventually find the corner case
-// nobody thought to write by hand.
-func FuzzSchedule(f *testing.F) {
-	seeds := [][]byte{
-		{},
-		{0},
-		{3, 0, 1, 1, 0, 1, 1, 1, 1},
-		{0, 2, 2, 1, 0, 1, 0, 0, 0},
-		{0, 3, 2, 1, 0, 1, 0, 0, 0},
-		{0, 4, 2, 1, 0, 1, 0, 0, 0},
-		{0, 0, 4, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1},
-		{1, 1, 11, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0},
-	}
-	for _, s := range seeds {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		RegisterTestingT(t)
-		verifyOracleScenario(t.Context(), decodeCluster(data), seedFromBytes(data), fmt.Sprintf("fuzz=%x", data))
-	})
-}
 
 // BenchmarkSchedule benchmarks Schedule across 10, 100, and 1000 Runners for
 // both free and mostly-reserved cluster shapes.

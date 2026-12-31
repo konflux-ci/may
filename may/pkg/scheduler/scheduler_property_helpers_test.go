@@ -27,8 +27,7 @@ import (
 	"github.com/konflux-ci/may/pkg/runner"
 )
 
-// propChooser abstracts bounded integer selection over either a seeded PRNG or
-// a fuzzer byte stream.
+// propChooser abstracts bounded integer selection via seedChooser.
 type propChooser interface {
 	choose(n int) int
 }
@@ -44,23 +43,6 @@ func (ch seedChooser) choose(n int) int {
 		return 0
 	}
 	return ch.source.IntN(n)
-}
-
-// byteChooser implements propChooser by cycling through a fuzzer-supplied byte slice.
-type byteChooser struct {
-	data []byte
-	pos  int
-}
-
-// choose consumes the next byte from ch.data (wrapping at the end) modulo n,
-// returning 0 when n <= 0 or ch.data is empty.
-func (ch *byteChooser) choose(n int) int {
-	if n <= 0 || len(ch.data) == 0 {
-		return 0
-	}
-	b := ch.data[ch.pos%len(ch.data)]
-	ch.pos++
-	return int(b) % n
 }
 
 // pickName selects an element from names using ch, or returns "" if names is empty.
@@ -181,8 +163,7 @@ func generateRunner(ch propChooser, index int, c maykonfluxcidevv1alpha1.Claim) 
 	return newRunner(fmt.Sprintf("runner-%02d", index), namespace, drawResourceKeys(ch), opts...)
 }
 
-// propCluster holds a generated set of Runners and a target Claim for oracle
-// property and fuzz tests.
+// propCluster holds a generated set of Runners and a target Claim for oracle property tests.
 type propCluster struct {
 	Runners []maykonfluxcidevv1alpha1.Runner
 	Claim   maykonfluxcidevv1alpha1.Claim
@@ -204,9 +185,4 @@ func buildCluster(ch propChooser) propCluster {
 // generateCluster deterministically generates a propCluster from seed.
 func generateCluster(seed int64) propCluster {
 	return buildCluster(seedChooser{source: newSeededRand(seed, propStream)})
-}
-
-// decodeCluster decodes a fuzzer byte slice into a propCluster via byteChooser.
-func decodeCluster(data []byte) propCluster {
-	return buildCluster(&byteChooser{data: data})
 }

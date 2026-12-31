@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"slices"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -109,11 +108,6 @@ func rawClaimPending(c maykonfluxcidevv1alpha1.Claim) bool {
 	return false
 }
 
-// claimKey returns the "namespace/name" identifier for c.
-func claimKey(c maykonfluxcidevv1alpha1.Claim) string {
-	return c.Namespace + "/" + c.Name
-}
-
 // reservationsByClaim lists all Runners in cli and maps each reserving Claim's
 // "namespace/name" key to the sorted slice of Runner names reserved for it.
 func reservationsByClaim(ctx context.Context, cli client.Client) (map[string][]string, error) {
@@ -138,6 +132,7 @@ func reservationsByClaim(ctx context.Context, cli client.Client) (map[string][]s
 // checkReservationIntegrity inspects every reserved Runner in cli and returns
 // human-readable defect messages for any missing claimFinalizer or mismatched
 // pipeline label (when pipelineOf maps the Claim key to an expected pipeline).
+// pipelineOf may be nil; callers that do not track pipelines pass nil to check only finalizers.
 func checkReservationIntegrity(ctx context.Context, cli client.Client, pipelineOf map[string]string) ([]string, error) {
 	rl := maykonfluxcidevv1alpha1.RunnerList{}
 	if err := cli.List(ctx, &rl); err != nil {
@@ -160,22 +155,4 @@ func checkReservationIntegrity(ctx context.Context, cli client.Client, pipelineO
 		}
 	}
 	return defects, nil
-}
-
-// isAllowedRaceOutcome reports whether err is a benign concurrent scheduling
-// outcome: nil, Conflict, NoAvailableRunner, NoAvailableRunnerForFlavor,
-// ClaimNotSchedulable, or any error accepted by extra.
-func isAllowedRaceOutcome(err error, extra ...func(error) bool) bool {
-	if err == nil || apierrors.IsConflict(err) {
-		return true
-	}
-	if IsNoAvailableRunner(err) || IsNoAvailableRunnerForFlavor(err) || IsClaimNotSchedulable(err) {
-		return true
-	}
-	for _, allow := range extra {
-		if allow(err) {
-			return true
-		}
-	}
-	return false
 }

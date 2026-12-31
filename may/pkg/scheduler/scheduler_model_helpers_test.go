@@ -244,7 +244,7 @@ func applyToCluster(ctx context.Context, fx *chaosFixture, st *modelState, op mo
 	case opFlipReady:
 		return modelOutcome{}, flipRunnerReady(ctx, fx.live, op.RunnerName)
 	case opDeleteRunner:
-		return modelOutcome{}, releaseRunner(ctx, fx.live, op.RunnerName, testNamespace)
+		return modelOutcome{}, releaseRunner(ctx, fx.live, op.RunnerName)
 	case opNewClaim:
 		return modelOutcome{}, nil
 	case opScheduleClaim:
@@ -259,7 +259,7 @@ func applyToCluster(ctx context.Context, fx *chaosFixture, st *modelState, op mo
 		if name == "" {
 			return modelOutcome{}, nil
 		}
-		return modelOutcome{}, releaseRunner(ctx, fx.live, name, testNamespace)
+		return modelOutcome{}, releaseRunner(ctx, fx.live, name)
 	}
 	return modelOutcome{}, fmt.Errorf("model: unknown operation kind %d", op.Kind)
 }
@@ -281,9 +281,9 @@ func flipRunnerReady(ctx context.Context, cli client.Client, name string) error 
 
 // releaseRunner clears finalizers on the named Runner and deletes it, ignoring
 // NotFound errors so concurrent or repeated releases are idempotent.
-func releaseRunner(ctx context.Context, cli client.Client, name, namespace string) error {
+func releaseRunner(ctx context.Context, cli client.Client, name string) error {
 	r := maykonfluxcidevv1alpha1.Runner{}
-	if err := cli.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, &r); err != nil {
+	if err := cli.Get(ctx, client.ObjectKey{Name: name, Namespace: testNamespace}, &r); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil
 		}
