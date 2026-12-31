@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,11 +33,16 @@ import (
 )
 
 const (
-	raceGoroutines          = 64
-	raceSoakWorkers         = 16
+	// raceGoroutines is the default concurrency level for contention race specs.
+	raceGoroutines = 64
+	// raceSoakWorkers is the number of concurrent worker goroutines in the soak spec.
+	raceSoakWorkers = 16
+	// raceSoakClaimsPerWorker is the number of distinct Claims scheduled by each soak worker.
 	raceSoakClaimsPerWorker = 25
-	raceSameClaimWorkers    = 32
-	raceSpecTimeout         = 90 * time.Second
+	// raceSameClaimWorkers is the number of goroutines concurrently scheduling the same Claim.
+	raceSameClaimWorkers = 32
+	// raceSpecTimeout bounds the wall-clock duration of each concurrent race spec.
+	raceSpecTimeout = 90 * time.Second
 	// raceNeighborIterations caps each neighbor goroutine's loop to bound
 	// the memory and runtime of unit specs.
 	raceNeighborIterations = 20
@@ -239,6 +245,7 @@ var _ = Describe("Schedule under concurrency", Label("race"), func() {
 				}
 				var mu sync.Mutex
 				var records []annotationRecord
+				var flips atomic.Int64
 				recordAnnotation := func(rec annotationRecord) {
 					mu.Lock()
 					records = append(records, rec)
@@ -274,15 +281,28 @@ var _ = Describe("Schedule under concurrency", Label("race"), func() {
 							return
 						}
 						for iter := 0; iter < raceNeighborIterations && !shouldStop(ctx, stopNeighbors); iter++ {
-							flipRunnerReadyWithRetry(
+							if flipRunnerReadyWithRetry(
 								ctx, fx.live, fmt.Sprintf("runner-%02d", iter%16),
-							)
+							) {
+								flips.Add(1)
+							}
 						}
 					}()
 				}
 
 				close(start)
 				schedWg.Wait()
+				By("letting the neighbors make progress, so the annotation check cannot hold vacuously")
+				Eventually(func() int {
+					mu.Lock()
+					defer mu.Unlock()
+					return len(records)
+				}).WithContext(ctx).WithTimeout(10*time.Second).Should(
+					BeNumerically(">", 0), "no neighbor annotation was written",
+				)
+				Eventually(flips.Load).WithContext(ctx).WithTimeout(10*time.Second).Should(
+					BeNumerically(">", 0), "no neighbor flipped a Runner's Ready condition",
+				)
 				close(stopNeighbors)
 				neighborWg.Wait()
 				By("verifying reservation invariants and zero lost neighbor annotations after quiescence")
@@ -342,6 +362,12 @@ var _ = Describe("Schedule under concurrency", Label("race"), func() {
 
 				var delMu sync.Mutex
 				deletedByRunner := map[string]string{}
+				var created atomic.Int64
+				deletedAny := func() bool {
+					delMu.Lock()
+					defer delMu.Unlock()
+					return len(deletedByRunner) > 0
+				}
 
 				for range 4 {
 					neighborWg.Add(1)
@@ -351,7 +377,11 @@ var _ = Describe("Schedule under concurrency", Label("race"), func() {
 						if !waitStartBarrier(ctx, start) {
 							return
 						}
-						for iter := 0; iter < raceNeighborIterations && !shouldStop(ctx, stopNeighbors); iter++ {
+						// The cap bounds the volume, but a deleter keeps going until some deletion
+						// has happened: on a zero-latency fake client it could otherwise burn all
+						// its iterations before any Claim reserved a Runner.
+						for iter := 0; (iter < raceNeighborIterations || !deletedAny()) &&
+							!shouldStop(ctx, stopNeighbors); iter++ {
 							rl := maykonfluxcidevv1alpha1.RunnerList{}
 							if err := fx.live.List(ctx, &rl); err != nil {
 								continue
@@ -384,13 +414,22 @@ var _ = Describe("Schedule under concurrency", Label("race"), func() {
 						for iter := 0; iter < raceNeighborIterations && !shouldStop(ctx, stopNeighbors); iter++ {
 							name := fmt.Sprintf("added-runner-%d-%d", g, iter)
 							rnr := newRunner(name, testNamespace, []string{testFlavor})
-							_ = fx.live.Create(ctx, &rnr)
+							if err := fx.live.Create(ctx, &rnr); err == nil {
+								created.Add(1)
+							}
 						}
 					}(gidx)
 				}
 
 				close(start)
 				schedWg.Wait()
+				By("letting the neighbors make progress, so the reappearance check cannot hold vacuously")
+				Eventually(deletedAny).WithContext(ctx).WithTimeout(10*time.Second).Should(
+					BeTrue(), "no reserved Runner was deleted",
+				)
+				Eventually(created.Load).WithContext(ctx).WithTimeout(10*time.Second).Should(
+					BeNumerically(">", 0), "no Runner was added",
+				)
 				close(stopNeighbors)
 				neighborWg.Wait()
 				By("verifying deleted Runners stay absent and reservation invariants hold after quiescence")

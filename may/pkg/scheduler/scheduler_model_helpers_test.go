@@ -31,31 +31,43 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// modelRunner is the abstract model's representation of a Runner in the cluster.
 type modelRunner struct {
 	Ready   bool
 	Flavors []string
 	InUseBy string
 }
 
+// modelState tracks the expected Runners, Claims, and monotonic ID counter for
+// the stateful scheduler model test.
 type modelState struct {
 	Runners map[string]modelRunner
 	Claims  map[string]maykonfluxcidevv1alpha1.Claim
 	NextID  int
 }
 
+// modelOpKind enumerates the state-machine transitions exercised by the model test.
 type modelOpKind int
 
 const (
+	// opAddRunner creates a new Ready Runner in the cluster and model.
 	opAddRunner modelOpKind = iota
+	// opFlipReady toggles an existing Runner's Ready condition.
 	opFlipReady
+	// opDeleteRunner releases and deletes an existing Runner.
 	opDeleteRunner
+	// opNewClaim registers a new Claim in the model state.
 	opNewClaim
+	// opScheduleClaim invokes Scheduler.Schedule for an existing Claim.
 	opScheduleClaim
+	// opReleaseClaim deletes the Runner currently reserved for a Claim, if any.
 	opReleaseClaim
 )
 
+// modelOpCount is the total number of modelOpKind enum values.
 const modelOpCount = int(opReleaseClaim) + 1
 
+// modelOp describes a single generated step in the stateful model test.
 type modelOp struct {
 	Kind       modelOpKind
 	RunnerName string
@@ -64,41 +76,55 @@ type modelOp struct {
 	Conditions []metav1.Condition
 }
 
+// modelErrClass categorizes the error expected from scheduling a Claim.
 type modelErrClass int
 
 const (
+	// errNone indicates the operation is expected to succeed without error.
 	errNone modelErrClass = iota
+	// errNoRunner indicates ErrNoAvailableRunner is expected.
 	errNoRunner
+	// errNoFlavor indicates a NoAvailableRunnerForFlavor error is expected.
 	errNoFlavor
+	// errNotSchedulable indicates ErrClaimNotSchedulable is expected.
 	errNotSchedulable
 )
 
+// modelExpectation records the allowed Runner names and error class predicted
+// by the model for a single step.
 type modelExpectation struct {
 	Eligible []string
 	ErrClass modelErrClass
 }
 
+// modelOutcome captures the Runner name and error returned by applying a step
+// to the real cluster.
 type modelOutcome struct {
 	RunnerName string
 	Err        error
 }
 
+// newModelState initializes an empty modelState.
 func newModelState() *modelState {
 	return &modelState{Runners: map[string]modelRunner{}, Claims: map[string]maykonfluxcidevv1alpha1.Claim{}}
 }
 
+// runnerNames returns all Runner names currently in st, sorted lexicographically.
 func (st *modelState) runnerNames() []string {
 	names := slices.Collect(maps.Keys(st.Runners))
 	slices.Sort(names)
 	return names
 }
 
+// claimNames returns all Claim names currently in st, sorted lexicographically.
 func (st *modelState) claimNames() []string {
 	names := slices.Collect(maps.Keys(st.Claims))
 	slices.Sort(names)
 	return names
 }
 
+// reservedFor returns the name of the Runner currently reserved for claimName,
+// or an empty string if none is reserved.
 func (st *modelState) reservedFor(claimName string) string {
 	for _, name := range st.runnerNames() {
 		if st.Runners[name].InUseBy == claimName {
@@ -108,6 +134,7 @@ func (st *modelState) reservedFor(claimName string) string {
 	return ""
 }
 
+// modelFreeReady returns the sorted names of all Ready, unreserved Runners in st.
 func (st *modelState) modelFreeReady() []string {
 	names := []string{}
 	for _, name := range st.runnerNames() {
@@ -119,6 +146,8 @@ func (st *modelState) modelFreeReady() []string {
 	return names
 }
 
+// modelEligible returns the sorted names of all free, Ready Runners in st that
+// advertise flavor.
 func (st *modelState) modelEligible(flavor string) []string {
 	names := []string{}
 	for _, name := range st.modelFreeReady() {
@@ -129,6 +158,8 @@ func (st *modelState) modelEligible(flavor string) []string {
 	return names
 }
 
+// nextModelOp draws the next valid modelOp from ch given the current state st,
+// substituting creation ops when no Runners or Claims exist yet.
 func nextModelOp(ch propChooser, st *modelState) modelOp {
 	kind := modelOpKind(ch.choose(modelOpCount))
 	if (kind == opFlipReady || kind == opDeleteRunner) && len(st.Runners) == 0 {
@@ -153,6 +184,8 @@ func nextModelOp(ch propChooser, st *modelState) modelOp {
 	return op
 }
 
+// expectFromModel computes the expected scheduling outcome (eligible Runners or
+// error class) for op against st without mutating st.
 func expectFromModel(st *modelState, op modelOp) modelExpectation {
 	if op.Kind != opScheduleClaim {
 		return modelExpectation{ErrClass: errNone}
@@ -174,6 +207,7 @@ func expectFromModel(st *modelState, op modelOp) modelExpectation {
 	return modelExpectation{Eligible: eligible, ErrClass: errNone}
 }
 
+// applyToModel advances st according to op and the cluster's observed out.
 func applyToModel(st *modelState, op modelOp, out modelOutcome) {
 	switch op.Kind {
 	case opAddRunner:
@@ -200,6 +234,8 @@ func applyToModel(st *modelState, op modelOp, out modelOutcome) {
 	}
 }
 
+// applyToCluster executes op against fx's live client or Scheduler and returns
+// the observed scheduling outcome plus any unexpected harness error.
 func applyToCluster(ctx context.Context, fx *chaosFixture, st *modelState, op modelOp) (modelOutcome, error) {
 	switch op.Kind {
 	case opAddRunner:
@@ -228,6 +264,8 @@ func applyToCluster(ctx context.Context, fx *chaosFixture, st *modelState, op mo
 	return modelOutcome{}, fmt.Errorf("model: unknown operation kind %d", op.Kind)
 }
 
+// flipRunnerReady toggles the named Runner's Ready status condition between
+// Ready (True) and Cleaning (False) via Status().Update.
 func flipRunnerReady(ctx context.Context, cli client.Client, name string) error {
 	r := maykonfluxcidevv1alpha1.Runner{}
 	if err := cli.Get(ctx, client.ObjectKey{Name: name, Namespace: testNamespace}, &r); err != nil {
@@ -241,6 +279,8 @@ func flipRunnerReady(ctx context.Context, cli client.Client, name string) error 
 	return cli.Status().Update(ctx, &r)
 }
 
+// releaseRunner clears finalizers on the named Runner and deletes it, ignoring
+// NotFound errors so concurrent or repeated releases are idempotent.
 func releaseRunner(ctx context.Context, cli client.Client, name, namespace string) error {
 	r := maykonfluxcidevv1alpha1.Runner{}
 	if err := cli.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, &r); err != nil {
@@ -259,6 +299,7 @@ func releaseRunner(ctx context.Context, cli client.Client, name, namespace strin
 	return nil
 }
 
+// modelOpNames maps each modelOpKind to its human-readable label for trace output.
 var modelOpNames = map[modelOpKind]string{
 	opAddRunner:     "addRunner",
 	opFlipReady:     "flipReady",
@@ -268,6 +309,8 @@ var modelOpNames = map[modelOpKind]string{
 	opReleaseClaim:  "releaseClaim",
 }
 
+// formatOpHistory formats a slice of modelOps as a numbered multi-line trace
+// for failure diagnostics.
 func formatOpHistory(ops []modelOp) string {
 	var b strings.Builder
 	for i, op := range ops {
@@ -277,6 +320,8 @@ func formatOpHistory(ops []modelOp) string {
 	return b.String()
 }
 
+// modelReservations returns the model's expected map of Claim keys to sorted
+// reserved Runner names, matching the shape of reservationsByClaim.
 func (st *modelState) modelReservations() map[string][]string {
 	out := map[string][]string{}
 	for _, name := range st.runnerNames() {

@@ -28,12 +28,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// seedFromBytes hashes data with FNV-1a into a non-negative int64 seed for
+// deterministic list shuffling during fuzz runs.
 func seedFromBytes(data []byte) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write(data)
 	return int64(h.Sum64() & 0x7fffffffffffffff)
 }
 
+// snapshotRunnersByKey lists all Runners from cli and returns them indexed by
+// ObjectKey with normalized TypeMeta for equality comparisons.
 func snapshotRunnersByKey(
 	ctx context.Context,
 	cli client.Client,
@@ -49,6 +53,8 @@ func snapshotRunnersByKey(
 	return out
 }
 
+// expectRunnersUnchanged asserts that every Runner in cli matches its before
+// snapshot, excluding the single ObjectKey skip (if non-zero).
 func expectRunnersUnchanged(
 	ctx context.Context,
 	cli client.Client,
@@ -66,6 +72,8 @@ func expectRunnersUnchanged(
 	}
 }
 
+// expectNoScheduleWrite asserts that Schedule returned nil, issued zero Update
+// calls, and left every Runner in fx.live unchanged.
 func expectNoScheduleWrite(
 	ctx context.Context,
 	fx *chaosFixture,
@@ -79,6 +87,9 @@ func expectNoScheduleWrite(
 	expectRunnersUnchanged(ctx, fx.live, beforeByKey, client.ObjectKey{}, desc)
 }
 
+// verifyOracleScenario runs Schedule against cluster under shuffled list order
+// and checks that the outcome, error identity, and persisted Runner state match
+// the independent eligibility oracle.
 func verifyOracleScenario(ctx context.Context, cluster propCluster, seed int64, desc string) {
 	objs := make([]client.Object, len(cluster.Runners))
 	for i := range cluster.Runners {
@@ -186,6 +197,10 @@ var _ = Describe("Schedule property invariants", Label("property"), func() {
 	})
 })
 
+// FuzzSchedule fuzzes Schedule by decoding arbitrary byte slices into
+// propCluster scenarios and checking them against verifyOracleScenario.
+// Give the fuzzer enough narishkeit and it will eventually find the corner case
+// nobody thought to write by hand.
 func FuzzSchedule(f *testing.F) {
 	seeds := [][]byte{
 		{},
@@ -206,6 +221,8 @@ func FuzzSchedule(f *testing.F) {
 	})
 }
 
+// BenchmarkSchedule benchmarks Schedule across 10, 100, and 1000 Runners for
+// both free and mostly-reserved cluster shapes.
 func BenchmarkSchedule(b *testing.B) {
 	RegisterTestingT(b)
 	for _, size := range []int{10, 100, 1000} {
@@ -214,6 +231,8 @@ func BenchmarkSchedule(b *testing.B) {
 	}
 }
 
+// benchmarkShape runs a single Schedule benchmark sub-case with size Runners,
+// pausing the timer during per-iteration fake client setup.
 func benchmarkShape(b *testing.B, size int, reserved bool) {
 	RegisterTestingT(b)
 	b.ReportAllocs()
@@ -228,6 +247,9 @@ func benchmarkShape(b *testing.B, size int, reserved bool) {
 	}
 }
 
+// benchmarkRunners constructs size Runner objects for BenchmarkSchedule; when
+// reserved is true, the first size-1 Runners are held by other Claims and the
+// last is already reserved for c.
 func benchmarkRunners(size int, reserved bool, c maykonfluxcidevv1alpha1.Claim) []client.Object {
 	objs := make([]client.Object, 0, size)
 	for i := range size {

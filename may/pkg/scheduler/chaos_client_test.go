@@ -45,15 +45,20 @@ import (
 
 var _ client.Client = (*ChaosClient)(nil)
 
+// unregisteredRuntimeObj is a minimal runtime.Object intentionally omitted from
+// the test scheme to exercise kindOf's fallback path.
 type unregisteredRuntimeObj struct {
 	metav1.TypeMeta `json:",inline"`
 }
 
+// DeepCopyObject implements runtime.Object for unregisteredRuntimeObj.
 func (u *unregisteredRuntimeObj) DeepCopyObject() runtime.Object {
 	out := *u
 	return &out
 }
 
+// newChaosTestScheme builds a runtime.Scheme with corev1 and MAY v1alpha1 types
+// registered for ChaosClient self-tests.
 func newChaosTestScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	Expect(corev1.AddToScheme(scheme)).Should(Succeed())
@@ -61,6 +66,8 @@ func newChaosTestScheme() *runtime.Scheme {
 	return scheme
 }
 
+// newChaosTestLive builds a fake controller-runtime client seeded with objs,
+// a Pod status subresource, and a spec.nodeName field index.
 func newChaosTestLive(objs ...client.Object) client.WithWatch {
 	mapper := apimeta.NewDefaultRESTMapper([]schema.GroupVersion{corev1.SchemeGroupVersion})
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("Pod"), apimeta.RESTScopeNamespace)
@@ -72,12 +79,15 @@ func newChaosTestLive(objs ...client.Object) client.WithWatch {
 		}).WithObjects(objs...).Build()
 }
 
+// newChaosTestTwinFactory returns a chaosTwinFactory that constructs snapshot
+// twins with the same scheme and indexes as newChaosTestLive.
 func newChaosTestTwinFactory() chaosTwinFactory {
 	return func(mirrored ...client.Object) client.WithWatch {
 		return newChaosTestLive(mirrored...)
 	}
 }
 
+// newTestPod constructs a minimal Pod fixture for ChaosClient self-tests.
 func newTestPod(name, ns, nodeName string, phase corev1.PodPhase) *corev1.Pod { //nolint:unparam
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
@@ -86,6 +96,7 @@ func newTestPod(name, ns, nodeName string, phase corev1.PodPhase) *corev1.Pod { 
 	}
 }
 
+// setPodLabel sets label key=val on p, initializing p.Labels if nil.
 func setPodLabel(p *corev1.Pod, key, val string) {
 	if p.Labels == nil {
 		p.Labels = map[string]string{}
@@ -93,6 +104,8 @@ func setPodLabel(p *corev1.Pod, key, val string) {
 	p.Labels[key] = val
 }
 
+// newFiveTestPods returns five pending Pods split across node-a and node-b for
+// list-ordering and selector tests.
 func newFiveTestPods() []client.Object {
 	return []client.Object{
 		newTestPod("pod-1", "ns-a", "node-a", corev1.PodPending),
@@ -103,6 +116,7 @@ func newFiveTestPods() []client.Object {
 	}
 }
 
+// podNames extracts the Name of each Pod in pl in slice order.
 func podNames(pl *corev1.PodList) []string {
 	out := make([]string, len(pl.Items))
 	for i, p := range pl.Items {
@@ -111,6 +125,8 @@ func podNames(pl *corev1.PodList) []string {
 	return out
 }
 
+// statusDetails asserts that err implements apierrors.APIStatus with non-nil
+// Details and returns those Details.
 func statusDetails(err error) *metav1.StatusDetails {
 	GinkgoHelper()
 	var statusErr apierrors.APIStatus

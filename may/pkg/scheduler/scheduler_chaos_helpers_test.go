@@ -28,12 +28,16 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 )
 
+// chaosFixture bundles a shared live fake client, a ChaosClient decorator, and
+// a Scheduler backed by that ChaosClient.
 type chaosFixture struct {
 	live  client.WithWatch
 	chaos *ChaosClient
 	sched Scheduler
 }
 
+// newChaosReplicas creates replicas independent chaosFixture instances backed
+// by a single shared live fake client, each with its own ChaosClient and seed.
 func newChaosReplicas(
 	ctx context.Context,
 	namespace string,
@@ -61,6 +65,8 @@ func newChaosReplicas(
 	return out
 }
 
+// newChaosFixture creates a single-replica chaosFixture seeded with objs.
+//
 //nolint:unparam
 func newChaosFixture(
 	ctx context.Context,
@@ -72,11 +78,16 @@ func newChaosFixture(
 }
 
 const (
-	rawReadyConditionType   = "Ready"
+	// rawReadyConditionType is the literal Ready condition type checked by the independent oracle.
+	rawReadyConditionType = "Ready"
+	// rawClaimedConditionType is the literal Claimed condition type checked by the independent oracle.
 	rawClaimedConditionType = "Claimed"
-	rawPendingReason        = "Pending"
+	// rawPendingReason is the literal Pending condition reason checked by the independent oracle.
+	rawPendingReason = "Pending"
 )
 
+// rawRunnerReady reports whether r carries a Ready condition with status True,
+// inspecting Status.Conditions directly without going through pkg/runner helpers.
 func rawRunnerReady(r maykonfluxcidevv1alpha1.Runner) bool {
 	for _, cond := range r.Status.Conditions {
 		if cond.Type == rawReadyConditionType {
@@ -86,6 +97,8 @@ func rawRunnerReady(r maykonfluxcidevv1alpha1.Runner) bool {
 	return false
 }
 
+// rawClaimPending reports whether c carries a Claimed=False condition with
+// reason Pending.
 func rawClaimPending(c maykonfluxcidevv1alpha1.Claim) bool {
 	for _, cond := range c.Status.Conditions {
 		if cond.Type != rawClaimedConditionType {
@@ -96,10 +109,13 @@ func rawClaimPending(c maykonfluxcidevv1alpha1.Claim) bool {
 	return false
 }
 
+// claimKey returns the "namespace/name" identifier for c.
 func claimKey(c maykonfluxcidevv1alpha1.Claim) string {
 	return c.Namespace + "/" + c.Name
 }
 
+// reservationsByClaim lists all Runners in cli and maps each reserving Claim's
+// "namespace/name" key to the sorted slice of Runner names reserved for it.
 func reservationsByClaim(ctx context.Context, cli client.Client) (map[string][]string, error) {
 	rl := maykonfluxcidevv1alpha1.RunnerList{}
 	if err := cli.List(ctx, &rl); err != nil {
@@ -119,6 +135,9 @@ func reservationsByClaim(ctx context.Context, cli client.Client) (map[string][]s
 	return out, nil
 }
 
+// checkReservationIntegrity inspects every reserved Runner in cli and returns
+// human-readable defect messages for any missing claimFinalizer or mismatched
+// pipeline label (when pipelineOf maps the Claim key to an expected pipeline).
 func checkReservationIntegrity(ctx context.Context, cli client.Client, pipelineOf map[string]string) ([]string, error) {
 	rl := maykonfluxcidevv1alpha1.RunnerList{}
 	if err := cli.List(ctx, &rl); err != nil {
@@ -143,6 +162,9 @@ func checkReservationIntegrity(ctx context.Context, cli client.Client, pipelineO
 	return defects, nil
 }
 
+// isAllowedRaceOutcome reports whether err is a benign concurrent scheduling
+// outcome: nil, Conflict, NoAvailableRunner, NoAvailableRunnerForFlavor,
+// ClaimNotSchedulable, or any error accepted by extra.
 func isAllowedRaceOutcome(err error, extra ...func(error) bool) bool {
 	if err == nil || apierrors.IsConflict(err) {
 		return true

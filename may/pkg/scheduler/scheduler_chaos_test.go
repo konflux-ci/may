@@ -29,6 +29,8 @@ import (
 	maykonfluxcidevv1alpha1 "github.com/konflux-ci/may/api/v1alpha1"
 )
 
+// expectReservedFor asserts that r is reserved for c, carries claimFinalizer,
+// and has tektonPipelineLabel set to pipeline.
 func expectReservedFor(
 	r maykonfluxcidevv1alpha1.Runner,
 	c maykonfluxcidevv1alpha1.Claim,
@@ -42,6 +44,7 @@ func expectReservedFor(
 	Expect(r.Labels).Should(HaveKeyWithValue(tektonPipelineLabel, pipeline))
 }
 
+// countCallsByOp returns the number of entries in the call log whose Op equals op.
 func countCallsByOp(entries []chaosLogEntry, op chaosOp) int { //nolint:unparam
 	n := 0
 	for _, e := range entries {

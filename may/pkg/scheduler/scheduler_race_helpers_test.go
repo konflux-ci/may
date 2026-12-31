@@ -48,6 +48,9 @@ func dumpCallLogsOnFailure(fixtures []*chaosFixture) {
 	}
 }
 
+// assertRaceInvariants verifies after a concurrent race test that every Claim
+// holds at most one Runner, live plus deleted reservations match successes, and
+// checkReservationIntegrity reports no defects.
 func assertRaceInvariants(
 	ctx context.Context,
 	live client.Client,
@@ -72,6 +75,8 @@ func assertRaceInvariants(
 	Expect(defects).Should(BeEmpty())
 }
 
+// isRunnerNotFound reports whether err is a Kubernetes 404 NotFound error
+// referring to a Runner object.
 func isRunnerNotFound(err error) bool {
 	if !apierrors.IsNotFound(err) {
 		return false
@@ -86,6 +91,7 @@ func isRunnerNotFound(err error) bool {
 		strings.HasPrefix(detail.Name, "added-runner-")
 }
 
+// isContextErr reports whether err is context.Canceled or context.DeadlineExceeded.
 func isContextErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
@@ -109,18 +115,26 @@ func scheduleRetryingConflict(
 	}
 }
 
-func flipRunnerReadyWithRetry(ctx context.Context, live client.Client, name string) {
+// flipRunnerReadyWithRetry calls flipRunnerReady in a loop until it succeeds,
+// returns a non-Conflict error, or ctx is canceled. It reports whether the flip
+// was persisted.
+func flipRunnerReadyWithRetry(ctx context.Context, live client.Client, name string) bool {
 	for {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		err := flipRunnerReady(ctx, live, name)
 		if !apierrors.IsConflict(err) {
-			return
+			return err == nil
 		}
 	}
 }
 
+// releaseRunnerWithRetry clears finalizers and deletes a reserved Runner,
+// retrying on Conflict until it deletes the Runner, observes it unreserved or
+// gone, or ctx ends. Returns the releasing Claim's key and true on deletion.
+// In a race test, deleting a Runner while ten goroutines are still fighting over
+// it takes a little patience and a lot of Conflict retries.
 func releaseRunnerWithRetry(
 	ctx context.Context,
 	live client.Client,
@@ -156,6 +170,7 @@ func releaseRunnerWithRetry(
 	}
 }
 
+// newRaceRunners creates count Ready Runners named with fmt.Sprintf(format, idx).
 func newRaceRunners(format string, count int) []client.Object {
 	objs := make([]client.Object, 0, count)
 	for idx := range count {
@@ -165,6 +180,8 @@ func newRaceRunners(format string, count int) []client.Object {
 	return objs
 }
 
+// newRaceClaims creates count pending Claims named with fmt.Sprintf(format, idx)
+// and returns them alongside a map from each Claim's key to its expected pipeline label.
 func newRaceClaims(format string, count int) ([]maykonfluxcidevv1alpha1.Claim, map[string]string) {
 	claims := make([]maykonfluxcidevv1alpha1.Claim, count)
 	pipelineOf := make(map[string]string, count)
@@ -177,12 +194,14 @@ func newRaceClaims(format string, count int) ([]maykonfluxcidevv1alpha1.Claim, m
 	return claims, pipelineOf
 }
 
+// raceResult records the outcome of a single concurrent Schedule call.
 type raceResult struct {
 	runnerName string
 	err        error
 	claimKey   string
 }
 
+// newRaceResult constructs a raceResult from a Schedule return pair and Claim key.
 func newRaceResult(
 	res *maykonfluxcidevv1alpha1.Runner,
 	err error,
@@ -195,6 +214,8 @@ func newRaceResult(
 	return raceResult{runnerName: name, err: err, claimKey: ck}
 }
 
+// waitStartBarrier blocks until start is closed (returning true) or ctx is done
+// (returning false), synchronizing concurrent worker goroutines.
 func waitStartBarrier(ctx context.Context, start <-chan struct{}) bool {
 	select {
 	case <-start:
@@ -204,6 +225,8 @@ func waitStartBarrier(ctx context.Context, start <-chan struct{}) bool {
 	}
 }
 
+// shouldStop performs a non-blocking check returning true when either stop is
+// closed or ctx is done.
 func shouldStop(ctx context.Context, stop <-chan struct{}) bool {
 	select {
 	case <-stop:
@@ -215,12 +238,16 @@ func shouldStop(ctx context.Context, stop <-chan struct{}) bool {
 	}
 }
 
+// annotationRecord tracks a neighbor writer's successfully persisted annotation
+// so the test can verify it was not clobbered by concurrent scheduling.
 type annotationRecord struct {
 	runnerName string
 	key        string
 	val        string
 }
 
+// annotateRunnerWithUpdate sets annotation key=val on runnerName using Get and
+// Update, retrying on Conflict until it succeeds, hits another error, or stop/ctx fires.
 func annotateRunnerWithUpdate(
 	ctx context.Context,
 	stop <-chan struct{},
@@ -251,6 +278,8 @@ func annotateRunnerWithUpdate(
 	return false
 }
 
+// runUpdateAnnotationNeighbor runs a background worker that repeatedly annotates
+// Runners via Update and passes each persisted annotation to record.
 func runUpdateAnnotationNeighbor(
 	ctx context.Context,
 	start <-chan struct{},
@@ -274,6 +303,8 @@ func runUpdateAnnotationNeighbor(
 	}
 }
 
+// runPatchAnnotationNeighbor runs a background worker that repeatedly annotates
+// Runners via MergeFrom Patch and passes each persisted annotation to record.
 func runPatchAnnotationNeighbor(
 	ctx context.Context,
 	start <-chan struct{},

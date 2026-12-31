@@ -27,25 +27,39 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// chaosOrder controls how ChaosClient.List orders items returned by the
+// underlying reader.
 type chaosOrder int
 
 const (
+	// orderAsStored preserves the item order returned by the underlying reader.
 	orderAsStored chaosOrder = iota
+	// orderReversed reverses the slice of items returned by List.
 	orderReversed
+	// orderShuffled deterministically shuffles List items using ChaosClient's order PRNG.
 	orderShuffled
 )
 
 const (
+	// faultStream is the PCG stream ID for probabilistic fault injection.
 	faultStream uint64 = 1
+	// orderStream is the PCG stream ID for deterministic List shuffling.
 	orderStream uint64 = 2
-	propStream  uint64 = 3
+	// propStream is the PCG stream ID for property-test cluster generation.
+	propStream uint64 = 3
+	// modelStream is the PCG stream ID for stateful model-test step generation.
 	modelStream uint64 = 4
 )
 
+// newSeededRand returns a deterministic PCG PRNG seeded from seed and stream so
+// fault injection, list shuffling, and generators stay reproducible and isolated.
 func newSeededRand(seed int64, stream uint64) *rand.Rand {
 	return rand.New(rand.NewPCG(uint64(seed), stream))
 }
 
+// reorderList extracts items from list, reorders them in place according to
+// order (using source when order is orderShuffled), writes them back, and
+// returns the item count.
 func reorderList(list client.ObjectList, order chaosOrder, source *rand.Rand) (int, error) {
 	items, err := apimeta.ExtractList(list)
 	if err != nil {
@@ -68,6 +82,8 @@ func reorderList(list client.ObjectList, order chaosOrder, source *rand.Rand) (i
 	return len(items), nil
 }
 
+// listSelector returns the string form of any FieldSelector present in opts, or
+// an empty string if none was supplied.
 func listSelector(opts []client.ListOption) string {
 	listOpts := client.ListOptions{}
 	for _, opt := range opts {
@@ -79,6 +95,8 @@ func listSelector(opts []client.ListOption) string {
 	return listOpts.FieldSelector.String()
 }
 
+// kindOf resolves the Kubernetes Kind of obj via cli's scheme, falling back to
+// its Go type name when the object is unregistered.
 func kindOf(cli client.Client, obj runtime.Object) string {
 	gvk, err := cli.GroupVersionKindFor(obj)
 	if err != nil {
@@ -87,6 +105,8 @@ func kindOf(cli client.Client, obj runtime.Object) string {
 	return gvk.Kind
 }
 
+// snapshotObjects lists every prototype in prototypes from src and returns deep
+// copies of all items as a flat slice suitable for seeding a twin client.
 func snapshotObjects(
 	ctx context.Context,
 	src client.Reader,
